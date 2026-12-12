@@ -1,0 +1,185 @@
+{
+  "_nota": "CATÁLOGO DE EJEMPLO. Sustituye estos productos por los tuyos (o expórtalos desde tu ERP/tienda online). stock = unidades disponibles; precio en la moneda de negocio.md.",
+  "productos": [
+    {
+      "sku": "NB-001",
+      "nombre": "Portátil Lenovo IdeaPad Slim 5 14\" Ryzen 7 / 16 GB / 512 GB SSD",
+      "categoria": "portatiles",
+      "marca": "Lenovo",
+      "precio": 749,
+      "stock": 6,
+      "descripcion": "Ultraligero para trabajo y estudios, buena autonomía (10-12 h), pantalla OLED.",
+      "etiquetas": ["oficina", "estudiantes", "ligero"]
+    },
+    {
+      "sku": "NB-002",
+      "nombre": "Portátil ASUS TUF Gaming A15 Ryzen 7 / RTX 4060 / 16 GB / 1 TB",
+      "categoria": "portatiles",
+      "marca": "ASUS",
+      "precio": 1199,
+      "stock": 3,
+      "descripcion": "Gaming y edición de vídeo. Pantalla 144 Hz.",
+      "etiquetas": ["gaming", "diseño", "video"]
+    },
+    {
+      "sku": "NB-003",
+      "nombre": "MacBook Air 13\" M3 / 16 GB / 256 GB",
+      "categoria": "portatiles",
+      "marca": "Apple",
+      "precio": 1299,
+      "stock": 0,
+      "descripcion": "Sin ventilador, muy silencioso. Ideal para diseño y movilidad.",
+      "etiquetas": ["diseño", "apple", "ligero"]
+    },
+    {
+      "sku": "PC-001",
+      "nombre": "PC Oficina Intel Core i5 / 16 GB / 512 GB SSD / Windows 11 Pro",
+      "categoria": "sobremesa",
+      "marca": "Montaje propio",
+      "precio": 599,
+      "stock": 10,
+      "descripcion": "Equipo para empresa, montado y probado, con Windows instalado.",
+      "etiquetas": ["oficina", "empresa"]
+    },
+    {
+      "sku": "MON-001",
+      "nombre": "Monitor Dell 27\" P2725H Full HD IPS",
+      "categoria": "monitores",
+      "marca": "Dell",
+      "precio": 219,
+      "stock": 12,
+      "descripcion": "Regulable en altura, USB-C opcional. Para oficina.",
+      "etiquetas": ["oficina", "ergonomico"]
+    },
+    {
+      "sku": "MON-002",
+      "nombre": "Monitor Samsung Odyssey G5 27\" QHD 165 Hz",
+      "categoria": "monitores",
+      "marca": "Samsung",
+      "precio": 289,
+      "stock": 4,
+      "descripcion": "Monitor curvo gaming.",
+      "etiquetas": ["gaming"]
+    },
+    {
+      "sku": "SSD-001",
+      "nombre": "SSD Samsung 990 EVO 1 TB NVMe M.2",
+      "categoria": "componentes",
+      "marca": "Samsung",
+      "precio": 89,
+      "stock": 25,
+      "descripcion": "Para acelerar portátiles y PCs antiguos. Instalación y clonado disponibles.",
+      "etiquetas": ["almacenamiento", "mejora"]
+    },
+    {
+      "sku": "RAM-001",
+      "nombre": "Memoria RAM Kingston Fury 16 GB DDR4 3200",
+      "categoria": "componentes",
+      "marca": "Kingston",
+      "precio": 45,
+      "stock": 20,
+      "descripcion": "Ampliación de memoria para PC de sobremesa.",
+      "etiquetas": ["mejora"]
+    },
+    {
+      "sku": "NET-001",
+      "nombre": "Sistema wifi mallado TP-Link Deco X50 (pack 3)",
+      "categoria": "redes",
+      "marca": "TP-Link",
+      "precio": 239,
+      "stock": 7,
+      "descripcion": "Wifi 6 para casas grandes u oficinas pequeñas. Instalación opcional.",
+      "etiquetas": ["wifi", "hogar", "oficina"]
+    },
+    {
+      "sku": "NET-002",
+      "nombre": "Switch Ubiquiti UniFi 24 puertos PoE",
+      "categoria": "redes",
+      "marca": "Ubiquiti",
+      "precio": 399,
+      "stock": 2,
+      "descripcion": "Para redes de empresa y cámaras IP.",
+      "etiquetas": ["empresa", "poe"]
+    },
+    {
+      "sku": "PER-001",
+      "nombre": "Impresora multifunción HP LaserJet MFP M234sdw",
+      "categoria": "perifericos",
+      "marca": "HP",
+      "precio": 259,
+      "stock": 5,
+      "descripcion": "Láser monocromo, wifi, dúplex y escáner con alimentador.",
+      "etiquetas": ["oficina", "impresion"]
+    },
+    {
+      "sku": "SW-001",
+      "nombre": "Microsoft 365 Empresa Estándar (licencia anual por usuario)",
+      "categoria": "software",
+      "marca": "Microsoft",
+      "precio": 149,
+      "stock": 999,
+      "descripcion": "Office, Teams, correo con dominio propio y 1 TB OneDrive. Alta y migración de correo disponibles.",
+      "etiquetas": ["licencia", "empresa", "office"]
+    },
+    {
+      "sku": "SW-002",
+      "nombre": "Windows 11 Pro (licencia digital)",
+      "categoria": "software",
+      "marca": "Microsoft",
+      "precio": 199,
+      "stock": 999,
+      "descripcion": "Licencia oficial. Instalación en tienda opcional.",
+      "etiquetas": ["licencia", "sistema operativo"]
+    },
+    {
+      "sku": "SW-003",
+      "nombre": "Antivirus ESET Home Security Essential (1 año, 3 dispositivos)",
+      "categoria": "software",
+      "marca": "ESET",
+      "precio": 49,
+      "stock": 999,
+      "descripcion": "Protección para PC, Mac y móvil.",
+      "etiquetas": ["seguridad", "licencia"]
+    },
+    {
+      "sku": "SRV-001",
+      "nombre": "Servicio: instalación de red wifi en hogar u oficina",
+      "categoria": "servicios",
+      "marca": "Servicio propio",
+      "precio": null,
+      "stock": null,
+      "descripcion": "Visita técnica, estudio de cobertura e instalación. Precio según metros y equipos: requiere presupuesto.",
+      "etiquetas": ["servicio", "redes", "visita"]
+    },
+    {
+      "sku": "SRV-002",
+      "nombre": "Servicio: soporte técnico mensual para empresas",
+      "categoria": "servicios",
+      "marca": "Servicio propio",
+      "precio": null,
+      "stock": null,
+      "descripcion": "Mantenimiento, copias de seguridad, ayuda remota y presencial. Cuota según número de equipos.",
+      "etiquetas": ["servicio", "empresa", "mantenimiento"]
+    },
+    {
+      "sku": "SRV-003",
+      "nombre": "Servicio: desarrollo de software y automatizaciones a medida",
+      "categoria": "servicios",
+      "marca": "Servicio propio",
+      "precio": null,
+      "stock": null,
+      "descripcion": "Webs, aplicaciones, integraciones y agentes de IA. Siempre con reunión previa y presupuesto.",
+      "etiquetas": ["servicio", "software", "desarrollo", "ia"]
+    },
+    {
+      "sku": "SRV-004",
+      "nombre": "Servicio: diagnóstico y reparación de ordenador",
+      "categoria": "servicios",
+      "marca": "Servicio propio",
+      "precio": 35,
+      "stock": null,
+      "descripcion": "Diagnóstico en 24-48 h. Si aceptas la reparación, el diagnóstico se descuenta.",
+      "etiquetas": ["servicio", "reparacion"]
+    }
+  ]
+}
