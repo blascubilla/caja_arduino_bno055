@@ -202,6 +202,12 @@ public class MainActivity extends Activity {
                 Ejercicios.Ej e = datos.ejercicio(fam);
                 LinearLayout f = Ui.fila(this);
                 f.setPadding(0, Ui.dp(this, 12), 0, 0);
+                AnimacionView mini = new AnimacionView(this);
+                if (mini.mostrar(e)) {
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 104), Ui.dp(this, 74));
+                    lp.setMarginEnd(Ui.dp(this, 12));
+                    f.addView(mini, lp);
+                }
                 LinearLayout col = new LinearLayout(this);
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.addView(Ui.texto(this, e.nombre, 17, Ui.TEXTO, true));
@@ -211,8 +217,7 @@ public class MainActivity extends Activity {
                 TextView info = Ui.texto(this, "ⓘ", 22, Ui.TEXTO2, false);
                 info.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 4), 0);
                 f.addView(info);
-                f.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle(e.nombre)
-                        .setMessage(e.descripcion).setPositiveButton("Entendido", null).show());
+                f.setOnClickListener(v -> Ui.dialogoEjercicio(this, e));
                 t.addView(f);
             }
         }
@@ -297,6 +302,7 @@ public class MainActivity extends Activity {
             col.addView(Ui.texto(this, e.nombre + "  ·  " + datos.objetivo(fam.id) + (e.tiempo ? " s" : " reps"),
                     16, Ui.TEXTO, true));
             col.addView(barraNivel(n + 1, fam.niveles.length));
+            col.setOnClickListener(v -> Ui.dialogoEjercicio(this, e));
             niv.addView(col);
         }
         contenido.addView(niv);
@@ -461,6 +467,7 @@ public class MainActivity extends Activity {
             col.addView(Ui.texto(this, fam.nombre, 12, Ui.TEXTO2, false));
             TextView nom = Ui.texto(this, datos.ejercicio(fam.id).nombre, 15, Ui.TEXTO, true);
             col.addView(nom);
+            col.setOnClickListener(v -> Ui.dialogoEjercicio(this, datos.ejercicio(fam.id)));
             f.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
             f.addView(Ui.boton(this, "−", false, v -> {
                 datos.nivel(fam.id, datos.nivel(fam.id) - 1);

@@ -99,6 +99,23 @@ final class Ui {
         return lp;
     }
 
+    /** Ventana con la animación del ejercicio y la explicación de la técnica. */
+    static void dialogoEjercicio(android.app.Activity a, Ejercicios.Ej e) {
+        LinearLayout l = new LinearLayout(a);
+        l.setOrientation(LinearLayout.VERTICAL);
+        int p = dp(a, 20);
+        l.setPadding(p, p / 2, p, 0);
+        AnimacionView anim = new AnimacionView(a);
+        if (anim.mostrar(e)) l.addView(anim, new LinearLayout.LayoutParams(-1, dp(a, 200)));
+        TextView t = texto(a, e.descripcion, 15, TEXTO, false);
+        t.setPadding(0, dp(a, 12), 0, 0);
+        l.addView(t);
+        android.widget.ScrollView sv = new android.widget.ScrollView(a);
+        sv.addView(l);
+        new android.app.AlertDialog.Builder(a).setTitle(e.nombre).setView(sv)
+                .setPositiveButton("Entendido", null).show();
+    }
+
     static String objetivoTexto(Ejercicios.Ej e, int obj, int series) {
         String u = e.tiempo ? obj + " s" : obj + " reps";
         return series + " × " + u + (e.porLado ? " por lado" : "");

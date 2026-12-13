@@ -34,6 +34,7 @@ public class EntrenoActivity extends Activity {
         final String fam;
         final int serie, series, valor; // valor: repeticiones o segundos
         final String siguiente;
+        Ejercicios.Ej sigEj;
 
         Paso(Tipo tipo, Ejercicios.Ej ej, String fam, int serie, int series, int valor, String siguiente) {
             this.tipo = tipo;
@@ -69,6 +70,7 @@ public class EntrenoActivity extends Activity {
     private ToneGenerator tono;
 
     private TextView txtPaso, txtTiempo, etiqueta, nombre, grande, descripcion;
+    private AnimacionView animacion;
     private ProgressBar barra;
     private LinearLayout botones;
 
@@ -159,12 +161,16 @@ public class EntrenoActivity extends Activity {
             for (int s = 1; s <= series; s++) {
                 pasos.add(new Paso(Tipo.EJERCICIO, e, fam, s, series, obj, null));
                 if (s < series) {
-                    pasos.add(new Paso(Tipo.DESCANSO, e, fam, s, series, Rutinas.descanso(fam), e.nombre + " · serie " + (s + 1)));
+                    Paso d = new Paso(Tipo.DESCANSO, e, fam, s, series, Rutinas.descanso(fam), e.nombre + " · serie " + (s + 1));
+                    d.sigEj = e;
+                    pasos.add(d);
                 }
             }
             pasos.add(new Paso(Tipo.VALORAR, e, fam, 0, 0, 0, null));
             if (f < fams.length - 1) {
-                pasos.add(new Paso(Tipo.DESCANSO, e, fam, 0, 0, 45, datos.ejercicio(fams[f + 1]).nombre));
+                Paso d = new Paso(Tipo.DESCANSO, e, fam, 0, 0, 45, datos.ejercicio(fams[f + 1]).nombre);
+                d.sigEj = datos.ejercicio(fams[f + 1]);
+                pasos.add(d);
             }
         }
         for (int i = 0; i < Ejercicios.ESTIRAMIENTOS.length; i++) {
@@ -208,6 +214,11 @@ public class EntrenoActivity extends Activity {
         nombre.setGravity(Gravity.CENTER);
         raiz.addView(nombre, Ui.ancho(this, 8));
 
+        animacion = new AnimacionView(this);
+        LinearLayout.LayoutParams la = new LinearLayout.LayoutParams(-1, Ui.dp(this, 230));
+        la.topMargin = Ui.dp(this, 12);
+        raiz.addView(animacion, la);
+
         grande = Ui.texto(this, "", 64, Ui.NARANJA, true);
         grande.setGravity(Gravity.CENTER);
         raiz.addView(grande, Ui.ancho(this, 16));
@@ -233,6 +244,8 @@ public class EntrenoActivity extends Activity {
         botones.removeAllViews();
         grande.setTextColor(Ui.NARANJA);
         grande.setTextSize(64);
+        Ejercicios.Ej verEj = p.tipo == Tipo.DESCANSO ? p.sigEj : p.ej;
+        animacion.setVisibility(animacion.mostrar(verEj) ? android.view.View.VISIBLE : android.view.View.GONE);
 
         switch (p.tipo) {
             case CALENTAMIENTO:
@@ -347,6 +360,7 @@ public class EntrenoActivity extends Activity {
         Recordatorio.programar(this);
 
         barra.setProgress(pasos.size());
+        animacion.setVisibility(android.view.View.GONE);
         txtPaso.setText("Completado");
         etiqueta.setText("¡ENTRENO COMPLETADO!");
         nombre.setText(Rutinas.NOMBRES[tipoRutina]);

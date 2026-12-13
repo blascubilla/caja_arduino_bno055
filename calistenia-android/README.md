@@ -24,6 +24,10 @@ Copia `Calistenia.apk` a la tablet, ábrelo y permite «Instalar apps desconocid
 - **Progreso:** IMC con barra de colores, registro de peso con gráfico y meta (IMC 24,9 por defecto),
   racha de semanas, minutos, calorías estimadas, niveles e historial.
 - **Recordatorio** opcional los días de entreno.
+- **Animaciones** de los 46 ejercicios (también calentamiento y estiramientos): una figura repite el
+  movimiento en bucle durante el entreno, en la lista de la rutina y al tocar un ejercicio.
+  Se generan con `herramientas/animaciones.py` (poses clave + cinemática inversa) en
+  `app/src/main/assets/animaciones.json`. Vista previa: `herramientas/muestra.gif`.
 
 > Consulta con tu médico antes de empezar si tienes tensión alta, problemas cardíacos o dolor articular.
 
