@@ -1,0 +1,25 @@
+name: calistenia-apk
+
+on:
+    workflow_dispatch:
+    push:
+        paths:
+            - 'calistenia-android/**'
+            - '.github/workflows/calistenia-apk.yml'
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with:
+                  distribution: temurin
+                  java-version: '17'
+            - name: Compilar APK
+              working-directory: calistenia-android
+              run: ./gradlew assembleRelease --no-daemon
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: Calistenia-apk
+                  path: calistenia-android/app/build/outputs/apk/release/app-release.apk

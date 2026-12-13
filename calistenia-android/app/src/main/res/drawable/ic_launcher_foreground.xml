@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Barra de dominadas -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFEDE3D3" android:strokeWidth="4"
+        android:strokeLineCap="round" android:pathData="M30,34 L78,34" />
+    <!-- Cabeza -->
+    <path android:fillColor="#FFFF8A3D" android:pathData="M54,46 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
+    <!-- Brazos, cuerpo y piernas -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFFF8A3D" android:strokeWidth="4.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M42,34 L46,48 L54,54 L62,48 L66,34 M54,54 L54,68 M54,68 L48,80 M54,68 L60,80" />
+</vector>
