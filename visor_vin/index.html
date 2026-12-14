@@ -51,6 +51,14 @@ input[type=file]{display:none}
 .note{color:var(--mut);font-size:14px;margin-top:14px}
 #raw{white-space:pre-wrap;font:13px "Roboto Mono",monospace;background:var(--card);padding:10px;border-radius:6px;max-height:160px;overflow:auto}
 details{margin-top:12px}summary{cursor:pointer;color:var(--mut);font-size:14px}
+#camv{position:fixed;inset:0;background:#000;z-index:10;display:flex;flex-direction:column}
+#camv[hidden]{display:none}
+#vid{flex:1;width:100%;height:100%;object-fit:cover;min-height:0}
+#guide{position:absolute;left:6%;right:6%;top:38%;height:18%;border:3px solid #fff;border-radius:10px;box-shadow:0 0 0 100vmax #0008}
+#guide span{position:absolute;top:-34px;left:0;right:0;text-align:center;color:#fff;font-weight:600}
+#camc{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:12px;padding:20px 16px calc(20px + env(safe-area-inset-bottom));flex-wrap:wrap}
+#camc button{background:#fffd;color:#111;border:0}
+#camc #snap{background:var(--acc);color:#fff;min-width:140px;font-size:18px}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
@@ -68,9 +76,10 @@ details{margin-top:12px}summary{cursor:pointer;color:var(--mut);font-size:14px}
 <input type="file" id="file" accept="image/*" capture="environment">
 </label>
 <div class="row">
+<button id="cam" class="pri">Usar cámara</button>
 <button id="rot" disabled>Girar 90°</button>
-<button id="go" class="pri" disabled>Leer VIN</button>
-<label class="btn" for="file2">Otra foto</label><input type="file" id="file2" accept="image/*">
+<button id="go" disabled>Leer VIN</button>
+<label class="btn" for="file2">Galería</label><input type="file" id="file2" accept="image/*">
 </div>
 <div class="bar"><i id="pb"></i></div>
 <div id="st">Primera lectura: se cargan unos 7 MB del motor de lectura.</div>
@@ -93,9 +102,14 @@ details{margin-top:12px}summary{cursor:pointer;color:var(--mut);font-size:14px}
 <div class="code"><h3>Código QR</h3><img id="qr" alt="Código QR del VIN"><div class="row"><button data-dl="qr">Descargar PNG</button></div></div>
 <div class="code"><h3 id="bth">Código de barras</h3><img id="bc" alt="Código de barras del VIN"><div class="row"><button data-dl="bc">Descargar PNG</button></div></div>
 </div>
-<p class="note">Si la descarga no se abre, mantén pulsada la imagen para guardarla. El dígito de control (posición 9) solo es obligatorio en vehículos de Norteamérica; en otros mercados un aviso no significa que el VIN sea incorrecto.</p>
+<p class="note">En la app, las imágenes se guardan en Imágenes › VisorVIN. Si la descarga no se abre, mantén pulsada la imagen para guardarla. El dígito de control (posición 9) solo es obligatorio en vehículos de Norteamérica; en otros mercados un aviso no significa que el VIN sea incorrecto.</p>
 </section>
 </div></main>
+<div id="camv" hidden>
+<video id="vid" playsinline muted autoplay></video>
+<div id="guide"><span>Alinea el VIN dentro del recuadro</span></div>
+<div id="camc"><button id="torch" hidden>Linterna</button><button id="snap" class="pri" aria-label="Capturar">Capturar</button><button id="camx">Cerrar</button></div>
+</div>
 <script src="lib/qrcode.js"></script>
 <script src="lib/JsBarcode.all.min.js"></script>
 <script src="lib/tesseract.min.js"></script>
@@ -109,9 +123,34 @@ const abs=p=>new URL(p,location.href).href;
 function load(f){
   if(!f||!f.type.startsWith('image/'))return;
   const r=new FileReader();
-  r.onload=()=>{const i=new Image();i.onload=()=>{img=i;rot=0;show()};i.src=r.result};
+  r.onload=()=>setImg(r.result,false);
   r.readAsDataURL(f);
 }
+function setImg(src,auto){const i=new Image();i.onload=()=>{img=i;rot=0;show();if(auto)ocr()};i.src=src}
+let stream=null;
+async function openCam(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('file').click();return}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+  }catch(e){st.textContent='No se pudo abrir la cámara ('+(e&&e.name||e)+'). Usa «Galería» o toca el recuadro.';$('file').click();return}
+  const v=$('vid');v.srcObject=stream;$('camv').hidden=false;try{await v.play()}catch(e){}
+  const tr=stream.getVideoTracks()[0],cap=tr.getCapabilities?tr.getCapabilities():{};
+  $('torch').hidden=!cap.torch;
+}
+function closeCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('camv').hidden=true}
+let torchOn=false;
+$('torch').onclick=async()=>{try{torchOn=!torchOn;await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:torchOn}]})}catch(e){}};
+function snap(){
+  const v=$('vid'),g=$('guide').getBoundingClientRect(),r=v.getBoundingClientRect();
+  const vw=v.videoWidth,vh=v.videoHeight;if(!vw)return;
+  const k=Math.max(r.width/vw,r.height/vh),ox=(r.width-vw*k)/2,oy=(r.height-vh*k)/2;
+  let sx=(g.left-r.left-ox)/k,sy=(g.top-r.top-oy)/k,sw=g.width/k,sh=g.height/k;
+  const padY=sh*.35;sy=Math.max(0,sy-padY);sh=Math.min(vh-sy,sh+padY*2);sx=Math.max(0,sx);sw=Math.min(vw-sx,sw);
+  const c=document.createElement('canvas');c.width=Math.round(sw);c.height=Math.round(sh);
+  c.getContext('2d').drawImage(v,sx,sy,sw,sh,0,0,c.width,c.height);
+  closeCam();setImg(c.toDataURL('image/png'),true);
+}
+$('cam').onclick=openCam;$('camx').onclick=closeCam;$('snap').onclick=snap;
 function canvasOf(scaleTo){
   const s=rot%180?[img.height,img.width]:[img.width,img.height];
   let k=1;if(scaleTo){const m=Math.max(s[0],s[1]);k=Math.min(scaleTo/m,3)}
@@ -201,6 +240,7 @@ if(window.claude&&claude.use)claude.use('downloads').then(d=>{dls=d}).catch(()=>
 async function dl(id){
   const s=$(id).src;if(!s)return;
   const name=(vin.value||'vin')+'_'+(id==='qr'?'QR':$('sym').value)+'.png';
+  if(window.AndroidApp){st.textContent=AndroidApp.savePng(s.split(',')[1],name);return}
   if(dls){try{await dls.save({filename:name,data:Uint8Array.from(atob(s.split(',')[1]),c=>c.charCodeAt(0))})}catch(e){if(e&&e.code!=='declined')st.textContent='No se pudo descargar; mantén pulsada la imagen para guardarla.'}return}
   if(window.claude){st.textContent='Descarga no disponible aquí; mantén pulsada la imagen para guardarla.';return}
   const a=document.createElement('a');a.href=s;a.download=name;document.body.append(a);a.click();a.remove();
