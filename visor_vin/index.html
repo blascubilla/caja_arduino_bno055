@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visor VIN: QR y código de barras</title>
+<meta name="claude:search" content="Herramienta que lee el número de chasis (VIN) de una foto con reconocimiento de texto y genera su código QR y su código de barras Code 39 o Code 128. Se sube o toma una foto, se revisa el VIN detectado y se guardan las imágenes. Parecido a un generador de etiquetas de vehículos o lector OCR de chasis.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&family=Roboto+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121416);--ink:light-dark(#121416,#eef0f2);--mut:light-dark(#5b6168,#a3a9b0);--line:light-dark(#d6d9dc,#2c3035);--band:light-dark(#121416,#1d2024);--bandink:#f2f3f4;--acc:#d7261e;--ok:#1f8a4c;--plate:linear-gradient(160deg,#e9ecee,#b9bfc4 55%,#dfe3e6);--card:light-dark(#f4f5f6,#1a1d20)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--band);color:var(--bandink);padding:22px 16px 26px}
+.w{max-width:1240px;margin:0 auto;padding:0 16px}
+header .w{padding:0}
+h1{font:700 clamp(32px,6vw,52px)/1.05 "Barlow Condensed",sans-serif;margin:0 0 6px}
+header p{margin:0;color:#c3c8cd;max-width:62ch}
+main{padding:24px 0 40px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px}
+h2{font:700 26px/1.1 "Barlow Condensed",sans-serif;margin:0 0 12px}
+.drop{border:2px dashed var(--line);border-radius:10px;background:var(--card);min-height:260px;display:grid;place-items:center;text-align:center;padding:16px;position:relative;cursor:pointer}
+.drop.over{border-color:var(--acc)}
+.drop img{max-width:100%;max-height:420px;border-radius:6px;display:block}
+.drop .hint b{display:block;font:700 22px "Barlow Condensed";margin-bottom:4px}
+.drop .hint{color:var(--mut)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;align-items:center}
+button,select,.btn{font:600 16px Barlow,sans-serif;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.pri,.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,.drop:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.btn{display:inline-flex;align-items:center}
+input[type=file]{display:none}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:12px}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+#st{color:var(--mut);font-size:15px;margin-top:6px;min-height:1.5em}
+.plate{background:var(--plate);border-radius:10px;padding:18px;box-shadow:inset 0 0 0 2px #8f979e,0 2px 0 #0002;color:#1a1c1e}
+.plate label{font:600 13px Barlow;display:block;margin-bottom:6px;color:#3c4248}
+#vin{width:100%;font:500 clamp(20px,4.6vw,32px)/1.2 "Roboto Mono",monospace;letter-spacing:.08em;text-transform:uppercase;background:#f7f8f9;color:#111;border:1px solid #8f979e;border-radius:6px;padding:10px 12px}
+#chk{margin-top:8px;font-size:15px;font-weight:600}
+.ok{color:var(--ok)}.bad{color:var(--acc)}
+#cands{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#cands button{font:500 14px "Roboto Mono",monospace;min-height:36px;padding:0 10px;background:#fff;color:#111}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;margin-top:18px}
+.code{background:#fff;color:#111;border:1px solid var(--line);border-radius:10px;padding:14px;text-align:center}
+.code h3{margin:0 0 8px;font:700 18px "Barlow Condensed"}
+.code img{max-width:100%;image-rendering:pixelated;display:block;margin:0 auto}
+.code .row{justify-content:center}
+.code button{background:#fff;color:#111;border-color:#c4c8cc}
+.note{color:var(--mut);font-size:14px;margin-top:14px}
+#raw{white-space:pre-wrap;font:13px "Roboto Mono",monospace;background:var(--card);padding:10px;border-radius:6px;max-height:160px;overflow:auto}
+details{margin-top:12px}summary{cursor:pointer;color:var(--mut);font-size:14px}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<header><div class="w">
+<h1>Foto del chasis → QR y código de barras</h1>
+<p>Sube o toma una foto del número de chasis (VIN). El texto se lee en tu propio dispositivo, sin enviar la foto a ningún servidor.</p>
+</div></header>
+<main><div class="w grid">
+<section>
+<h2>1. Foto</h2>
+<label class="drop" id="drop" tabindex="0">
+<div class="hint" id="hint"><b>Toca para tomar o elegir una foto</b>o arrástrala aquí. Encuadra solo la línea del VIN, bien iluminada y recta.</div>
+<img id="prev" alt="Foto del chasis" hidden>
+<input type="file" id="file" accept="image/*" capture="environment">
+</label>
+<div class="row">
+<button id="rot" disabled>Girar 90°</button>
+<button id="go" class="pri" disabled>Leer VIN</button>
+<label class="btn" for="file2">Otra foto</label><input type="file" id="file2" accept="image/*">
+</div>
+<div class="bar"><i id="pb"></i></div>
+<div id="st">Primera lectura: se cargan unos 7 MB del motor de lectura.</div>
+<details><summary>Texto leído</summary><div id="raw">—</div></details>
+</section>
+<section>
+<h2>2. Número de chasis</h2>
+<div class="plate">
+<label for="vin">VIN (puedes corregirlo a mano)</label>
+<input id="vin" maxlength="30" autocomplete="off" spellcheck="false" placeholder="1HGCM82633A004352">
+<div id="chk"></div>
+<div id="cands"></div>
+</div>
+<div class="row">
+<label for="sym">Código de barras</label>
+<select id="sym"><option value="CODE39">Code 39 (estándar VIN)</option><option value="CODE128">Code 128</option></select>
+<button id="cp">Copiar VIN</button>
+</div>
+<div class="out">
+<div class="code"><h3>Código QR</h3><img id="qr" alt="Código QR del VIN"><div class="row"><button data-dl="qr">Descargar PNG</button></div></div>
+<div class="code"><h3 id="bth">Código de barras</h3><img id="bc" alt="Código de barras del VIN"><div class="row"><button data-dl="bc">Descargar PNG</button></div></div>
+</div>
+<p class="note">Si la descarga no se abre, mantén pulsada la imagen para guardarla. El dígito de control (posición 9) solo es obligatorio en vehículos de Norteamérica; en otros mercados un aviso no significa que el VIN sea incorrecto.</p>
+</section>
+</div></main>
+<script src="lib/qrcode.js"></script>
+<script src="lib/JsBarcode.all.min.js"></script>
+<script src="lib/tesseract.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const vin=$('vin'),st=$('st'),pb=$('pb');
+let img=null,rot=0,worker=null;
+const abs=p=>new URL(p,location.href).href;
+
+function load(f){
+  if(!f||!f.type.startsWith('image/'))return;
+  const r=new FileReader();
+  r.onload=()=>{const i=new Image();i.onload=()=>{img=i;rot=0;show()};i.src=r.result};
+  r.readAsDataURL(f);
+}
+function canvasOf(scaleTo){
+  const s=rot%180?[img.height,img.width]:[img.width,img.height];
+  let k=1;if(scaleTo){const m=Math.max(s[0],s[1]);k=Math.min(scaleTo/m,3)}
+  const c=document.createElement('canvas');c.width=Math.round(s[0]*k);c.height=Math.round(s[1]*k);
+  const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(rot*Math.PI/180);
+  const w=img.width*k,h=img.height*k;x.drawImage(img,-w/2,-h/2,w,h);return c;
+}
+function show(){
+  $('prev').src=canvasOf(1200).toDataURL('image/jpeg',.85);$('prev').hidden=false;$('hint').hidden=true;
+  $('go').disabled=$('rot').disabled=false;st.textContent='Foto lista. Pulsa «Leer VIN».';
+}
+function prep(){
+  const c=canvasOf(2000),x=c.getContext('2d'),d=x.getImageData(0,0,c.width,c.height),p=d.data;
+  let mn=255,mx=0;
+  for(let i=0;i<p.length;i+=4){const g=.299*p[i]+.587*p[i+1]+.114*p[i+2];p[i]=g;if(g<mn)mn=g;if(g>mx)mx=g}
+  const r=Math.max(1,mx-mn);
+  for(let i=0;i<p.length;i+=4){const g=(p[i]-mn)*255/r;p[i]=p[i+1]=p[i+2]=g}
+  x.putImageData(d,0,0);return c;
+}
+const MAP={I:'1',O:'0',Q:'0'};
+const W=[8,7,6,5,4,3,2,10,0,9,8,7,6,5,4,3,2];
+const TV=c=>/\d/.test(c)?+c:'A1B2C3D4E5F6G7H8J1K2L3M4N5P7R9S2T3U4V5W6X7Y8Z9'.match(new RegExp(c+'(\\d)'))?.[1]*1;
+function check(v){
+  if(v.length!==17)return null;
+  let s=0;for(let i=0;i<17;i++){const t=TV(v[i]);if(t==null||isNaN(t))return false;s+=t*W[i]}
+  const d=s%11,cd=d===10?'X':String(d);return cd===v[8];
+}
+function clean(t){return t.toUpperCase().replace(/[IOQ]/g,m=>MAP[m]).replace(/[^A-Z0-9]/g,'')}
+function candidates(text){
+  const out=new Map();
+  text=text.replace(/\b(V\s*[I1L|]\s*N|CHASIS|CHASSIS|NIV)\s*[:.#-]?/gi,'\n');
+  const lines=text.split(/\n/).map(clean).concat([clean(text)]);
+  for(const l of lines)for(let i=0;i+17<=l.length;i++){const c=l.slice(i,i+17);if(/^[A-HJ-NPR-Z0-9]{17}$/.test(c)){const sc=(check(c)?10:0)+(c.slice(11).match(/\d*$/)[0].length);if(!out.has(c)||out.get(c)<sc)out.set(c,sc)}}
+  return [...out.entries()].sort((a,b)=>b[1]-a[1]).map(e=>e[0]).slice(0,6);
+}
+async function ocr(){
+  $('go').disabled=true;pb.style.width='2%';
+  try{
+    if(!worker){
+      st.textContent='Cargando el motor de lectura…';
+      st.textContent='Descargando datos de lectura…';
+      const b64=await (await fetch('lib/lang/eng.traineddata.gz.b64.txt')).text();
+      const bin=atob(b64.trim()),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+      worker=await Tesseract.createWorker([{code:'eng',data:u8}],1,{
+        workerPath:abs('lib/worker.min.js'),corePath:abs('lib/core/'),workerBlobURL:false,cacheMethod:'none',
+        logger:m=>{if(m.progress!=null){pb.style.width=Math.round(m.progress*100)+'%';st.textContent=lbl(m.status)+' '+Math.round(m.progress*100)+'%'}}
+      });
+      await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHJKLMNPRSTUVWXYZ0123456789IOQ ',tessedit_pageseg_mode:'6'});
+    }
+    st.textContent='Leyendo la foto…';
+    const {data}=await worker.recognize(prep());
+    $('raw').textContent=data.text.trim()||'(sin texto)';
+    let c=candidates(data.text);
+    if(!c.length){await worker.setParameters({tessedit_pageseg_mode:'11'});const r2=await worker.recognize(prep());c=candidates(r2.data.text);await worker.setParameters({tessedit_pageseg_mode:'6'});$('raw').textContent+='\n---\n'+r2.data.text.trim()}
+    $('cands').innerHTML='';
+    if(c.length){
+      vin.value=c[0];gen();
+      st.textContent=c.length>1?'VIN detectado. Hay otras lecturas posibles debajo; toca una si es la correcta.':'VIN detectado. Revísalo con la foto antes de usarlo.';
+      if(c.length>1)for(const v of c){const b=document.createElement('button');b.textContent=v;b.onclick=()=>{vin.value=v;gen()};$('cands').append(b)}
+    }else st.textContent='No encontré 17 caracteres seguidos. Recorta la foto a la línea del VIN o escríbelo a mano.';
+    pb.style.width='100%';
+  }catch(e){console.error(e);st.textContent='No se pudo leer la foto ('+(e&&e.message||e)+'). Puedes escribir el VIN a mano.'}
+  $('go').disabled=false;
+}
+function lbl(s){return({'loading tesseract core':'Cargando motor','initializing tesseract':'Iniciando','loading language traineddata':'Cargando idioma','initializing api':'Preparando','recognizing text':'Leyendo'})[s]||s}
+
+function gen(){
+  const v=vin.value.toUpperCase().replace(/\s+/g,'');
+  if(vin.value!==v)vin.value=v;
+  const k=$('chk');
+  if(!v){k.textContent='';$('qr').removeAttribute('src');$('bc').removeAttribute('src');return}
+  if(v.length!==17)k.innerHTML='<span class="bad">'+v.length+' de 17 caracteres</span>';
+  else if(/[IOQ]/.test(v))k.innerHTML='<span class="bad">Un VIN no usa las letras I, O ni Q</span>';
+  else{const r=check(v);k.innerHTML=r?'<span class="ok">17 caracteres · dígito de control correcto</span>':'<span style="color:#8a5a00">17 caracteres · dígito de control no coincide (normal fuera de Norteamérica)</span>'}
+  const q=qrcode(0,'M');q.addData(v);q.make();
+  const n=q.getModuleCount(),cell=10,m=4,cq=document.createElement('canvas');cq.width=cq.height=(n+m*2)*cell;
+  const x=cq.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cq.width,cq.height);x.fillStyle='#000';
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))x.fillRect((c+m)*cell,(r+m)*cell,cell,cell);
+  $('qr').src=cq.toDataURL('image/png');
+  const cb=document.createElement('canvas'),sym=$('sym').value;
+  try{JsBarcode(cb,v,{format:sym,width:sym==='CODE39'?2:3,height:110,fontSize:22,margin:16,font:'monospace'});$('bc').src=cb.toDataURL('image/png')}
+  catch(e){$('bc').removeAttribute('src');k.innerHTML+=' · <span class="bad">no se puede codificar en '+sym+'</span>'}
+  $('bth').textContent='Código de barras · '+$('sym').selectedOptions[0].text.split(' (')[0];
+}
+let dls;
+if(window.claude&&claude.use)claude.use('downloads').then(d=>{dls=d}).catch(()=>{});
+async function dl(id){
+  const s=$(id).src;if(!s)return;
+  const name=(vin.value||'vin')+'_'+(id==='qr'?'QR':$('sym').value)+'.png';
+  if(dls){try{await dls.save({filename:name,data:Uint8Array.from(atob(s.split(',')[1]),c=>c.charCodeAt(0))})}catch(e){if(e&&e.code!=='declined')st.textContent='No se pudo descargar; mantén pulsada la imagen para guardarla.'}return}
+  if(window.claude){st.textContent='Descarga no disponible aquí; mantén pulsada la imagen para guardarla.';return}
+  const a=document.createElement('a');a.href=s;a.download=name;document.body.append(a);a.click();a.remove();
+}
+$('file').onchange=e=>load(e.target.files[0]);
+$('file2').onchange=e=>load(e.target.files[0]);
+const dr=$('drop');
+dr.ondragover=e=>{e.preventDefault();dr.classList.add('over')};
+dr.ondragleave=()=>dr.classList.remove('over');
+dr.ondrop=e=>{e.preventDefault();dr.classList.remove('over');load(e.dataTransfer.files[0])};
+dr.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('file').click()}};
+$('rot').onclick=()=>{rot=(rot+90)%360;show()};
+$('go').onclick=ocr;
+vin.oninput=gen;$('sym').onchange=gen;
+document.querySelectorAll('[data-dl]').forEach(b=>b.onclick=()=>dl(b.dataset.dl));
+$('cp').onclick=async()=>{try{await navigator.clipboard.writeText(vin.value);$('cp').textContent='Copiado'}catch(e){vin.select();$('cp').textContent='Selecciónalo y copia'}setTimeout(()=>$('cp').textContent='Copiar VIN',1800)};
+vin.value='1HGCM82633A004352';gen();
+}
+</script>
+</body>
+</html>
