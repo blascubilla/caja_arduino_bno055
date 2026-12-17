@@ -531,8 +531,20 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private double maxPopa() { return pref.getFloat("maxPopa", 4.30f); }
 
+    /**
+     * TPC estimado del Incansable con sus características principales: Lpp 79,20 m × manga 18,00 m,
+     * coeficiente de flotación ≈ 0,85 (popa ancha de rampa), agua de mar 1,025 t/m³:
+     * 79,2 × 18 × 0,85 × 1,025 / 100 ≈ 12,4 t/cm. Se sustituye por el calculado con lecturas reales.
+     */
+    private static final double TPC_ESTIMADO = 12.4;
+
+    private double tpc() { return pref.contains("tpc") ? pref.getFloat("tpc", 0) : TPC_ESTIMADO; }
+
+    /** Calado medio máximo por francobordo: puntal 7,90 − francobordo 3,98 = 3,92 m (aprox.). */
+    private double maxMedio() { return pref.getFloat("maxMedio", 3.92f); }
+
     private double hundimiento() {
-        double tpc = pref.getFloat("tpc", 0), t = pref.getFloat("cargaT", 0);
+        double tpc = tpc(), t = pref.getFloat("cargaT", 0);
         return tpc > 0 ? t / (tpc * 100) : 0;
     }
 
@@ -581,20 +593,23 @@ public class MainActivity extends Activity implements SensorEventListener {
                 Math.abs(c[2]) < 0.01 ? "(aguas iguales)" : c[2] > 0 ? "por popa" : "por proa"));
         String estado = margen <= 0 ? "⚠ CALADO MÁXIMO DE POPA SUPERADO"
                 : String.format(Locale.getDefault(), "Margen hasta %.2f m: %.2f m", max, margen);
+        boolean sobreFrancobordo = c[3] > maxMedio();
         valor3.setText(estado + String.format(Locale.getDefault(),
-                "\nΔ cabeceo %+.2f° (%s) · la popa llega a %.2f m con %+.2f°",
+                "\nCalado medio %.2f m %s (francobordo: máx. ≈ %.2f m)"
+                        + "\nΔ cabeceo %+.2f° (%s) · la popa llega a %.2f m con %+.2f°",
+                c[3], sobreFrancobordo ? "⚠ SUPERA" : "", maxMedio(),
                 dc, dc > 0.02 ? "se apopa" : dc < -0.02 ? "se aproa" : "sin cambio", max, angMax));
-        valor3.setTextColor(margen <= 0.10 ? ClinoView.ROJO : ClinoView.TEXTO2);
+        valor3.setTextColor(margen <= 0.10 || sobreFrancobordo ? ClinoView.ROJO : ClinoView.TEXTO2);
 
         StringBuilder sb = new StringBuilder();
         double h = hundimiento();
         if (h > 0) {
-            sb.append(String.format(Locale.getDefault(), "Incluye hundimiento por carga: %.2f m (%.0f t, TPC %.1f t/cm).",
-                    h, pref.getFloat("cargaT", 0), pref.getFloat("tpc", 0)));
+            sb.append(String.format(Locale.getDefault(), "Incluye hundimiento por carga: %.2f m (%.0f t, TPC %.1f t/cm%s).",
+                    h, pref.getFloat("cargaT", 0), tpc(), pref.contains("tpc") ? "" : " estimado"));
         } else {
-            sb.append("Sin hundimiento: solo se calcula el cambio de asiento. Al cargar, el barco también se hunde entero, "
-                    + "así que el calado real de popa será algo MAYOR. Vuelve a leer los calados de vez en cuando "
-                    + "(y escribe las toneladas cargadas: la app calculará el TPC).");
+            sb.append(String.format(Locale.getDefault(), "Sin hundimiento: solo se calcula el cambio de asiento. Al cargar, "
+                    + "el barco también se hunde entero (≈ 1 cm por cada %.0f t), así que el calado real de popa será algo "
+                    + "MAYOR. Indica las toneladas en «Carga embarcada» o vuelve a leer los calados de vez en cuando.", tpc()));
         }
         sb.append(String.format(Locale.getDefault(), "\nLectura: media de %.0f s, ±%.2f° %s",
                 m[2], m[1], m[1] < 0.05 ? "(estable)" : m[1] < 0.2 ? "(algo de movimiento)" : "(mucho movimiento, poco fiable)"));
@@ -625,7 +640,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         return "Cómo usarlo:\n"
                 + "1. Fija la tablet vertical (de canto, en horizontal) sobre la consola, en la línea de crujía, con la "
                 + "pantalla mirando a popa y bien perpendicular a crujía. Que no se mueva durante la carga.\n"
-                + "2. «Datos del buque»: revisa la eslora entre marcas (90 m) y el calado máximo de popa (4,30 m).\n"
+                + "2. «Datos del buque»: revisa la eslora entre marcas (90 m), el calado máximo de popa (4,30 m), "
+                + "el TPC (estimado 12,4 t/cm) y el calado medio máximo por francobordo (3,92 m).\n"
                 + "3. Lee los calados reales en las marcas y pulsa «Leer calados».\n"
                 + "4. Mientras se carga, la app calcula cuánto se apopa y estima los calados. "
                 + "Vuelve a leer los calados de vez en cuando para corregir; si escribes las toneladas cargadas entre "
@@ -667,8 +683,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         EditText eF = campo(l, "Centro de flotación (F): distancia desde las marcas de popa (m). Vacío = en el medio",
                 f > 0 ? f : Double.NaN, "opcional, del cuadernillo de estabilidad");
         EditText eM = campo(l, "Calado máximo de popa (entrada de agua por la rampa) (m)", maxPopa(), "4.30");
-        double tpc = pref.getFloat("tpc", 0);
-        EditText eT = campo(l, "TPC: toneladas por centímetro de inmersión (t/cm)", tpc > 0 ? tpc : Double.NaN, "opcional");
+        EditText eT = campo(l, "TPC: toneladas por centímetro de inmersión (t/cm)"
+                + (pref.contains("tpc") ? "" : ". Ahora: estimado con eslora y manga"), tpc(), "12.4");
+        EditText eMed = campo(l, "Calado medio máximo por francobordo (m)", maxMedio(), "3.92");
         EditText eP = campo(l, "Promedio de la lectura (segundos)", pref.getFloat("promedio", 15), "15");
         ScrollView sv = new ScrollView(this);
         sv.addView(l);
@@ -679,7 +696,10 @@ public class MainActivity extends Activity implements SensorEventListener {
                     if (vL > 5 && vL < 400) e.putFloat("eslora", (float) vL);
                     if (vF > 0 && vF < (vL > 5 ? vL : eslora())) e.putFloat("fPopa", (float) vF); else e.remove("fPopa");
                     if (vM > 0.5 && vM < 30) e.putFloat("maxPopa", (float) vM);
-                    if (vT > 0) e.putFloat("tpc", (float) vT); else e.remove("tpc");
+                    if (vT > 0 && (pref.contains("tpc") || Math.abs(vT - TPC_ESTIMADO) > 0.05)) e.putFloat("tpc", (float) vT);
+                    else if (!(vT > 0)) e.remove("tpc");
+                    double vMed = leer(eMed);
+                    if (vMed > 0.5 && vMed < 30) e.putFloat("maxMedio", (float) vMed);
                     if (vP >= 2 && vP <= 120) e.putFloat("promedio", (float) vP);
                     e.apply();
                 })
@@ -776,18 +796,14 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void dialogoCarga() {
-        if (pref.getFloat("tpc", 0) <= 0) {
-            new AlertDialog.Builder(this).setMessage("Para calcular el hundimiento por la carga hace falta el TPC "
-                    + "(toneladas por centímetro de inmersión).\n\nSi no lo tienes, la app lo calcula sola: cuando vuelvas "
-                    + "a pulsar «Leer calados» tras cargar un buen lote (por ejemplo 100 t o más), escribe las toneladas "
-                    + "cargadas desde la lectura anterior. Mientras tanto, vuelve a leer los calados de vez en cuando.")
-                    .setPositiveButton("Datos del buque", (d, w) -> dialogoBuque())
-                    .setNegativeButton("Cerrar", null).show();
-            return;
-        }
         LinearLayout l = marco();
         EditText e = campo(l, "Toneladas embarcadas desde la última lectura de calados (t)",
                 pref.getFloat("cargaT", 0), "0");
+        TextView nota = texto(String.format(Locale.getDefault(), "TPC %.1f t/cm %s: %.0f t hunden el barco ≈ 1 cm.",
+                tpc(), pref.contains("tpc") ? "" : "(estimado con eslora y manga; la app lo afina al volver a leer calados)",
+                tpc()), 13, 0xFFB0BEC5, false);
+        nota.setPadding(0, dp(8), 0, 0);
+        l.addView(nota);
         new AlertDialog.Builder(this).setTitle("Carga embarcada").setView(l)
                 .setPositiveButton("Guardar", (d, w) -> {
                     double t = leer(e);

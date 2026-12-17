@@ -31,6 +31,11 @@ Usa el sensor de gravedad (acelerómetro + giróscopo) o, si no lo hay, el acele
   Si no se conoce el TPC, se calcula al volver a leer calados indicando las toneladas cargadas entre
   lecturas: TPC = toneladas / (hundimiento en el centro de flotación en cm).
 
+  Valores por defecto del Incansable (características principales: Lt 92,07 m, Lpp 79,20 m, manga 18,00 m,
+  puntal 7,90 m, francobordo 3,98 m):
+  - TPC estimado ≈ 79,2 × 18 × 0,85 × 1,025 / 100 ≈ **12,4 t/cm** (coeficiente de flotación supuesto 0,85).
+  - Calado medio máximo por francobordo ≈ 7,90 − 3,98 = **3,92 m** (aprox.; verificar con el certificado).
+
 ## Funciones
 
 - Unidades: grados, % de pendiente y mm/m.
