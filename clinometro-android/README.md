@@ -12,6 +12,23 @@ Usa el sensor de gravedad (acelerómetro + giróscopo) o, si no lo hay, el acele
 - **Escora:** tablet vertical en un mamparo con la pantalla mirando a popa. Barco visto desde popa que escora,
   ángulo a babor/estribor, media de los últimos 30 s, cabeceo y máximos por banda.
 
+- **Calados:** estimación de calados durante la carga. La tablet va de canto sobre la consola, en la línea
+  de crujía, con la pantalla mirando a popa. Se leen los calados reales de proa y popa (referencia) y, a partir
+  del cambio de cabeceo promediado, se calcula el asiento y los calados de proa y popa:
+
+  ```
+  popa = popa₀ + hundimiento + F_popa · tan(Δcabeceo)
+  proa = proa₀ + hundimiento − (L − F_popa) · tan(Δcabeceo)
+  ```
+
+  L = eslora entre marcas de calado, F_popa = distancia del centro de flotación a las marcas de popa
+  (por defecto L/2), hundimiento = toneladas embarcadas / (TPC · 100). Avisa a 10 cm del calado máximo de popa
+  (4,30 m por defecto, entrada de agua por la rampa) y da alarma al superarlo. Al volver a leer calados
+  reales, puede ajustar la eslora efectiva para corregir errores de medida y de alineación.
+
+  El inclinómetro solo mide el **asiento**; el hundimiento paralelo por la carga hay que darlo con el TPC
+  o actualizando los calados reales de vez en cuando.
+
 ## Funciones
 
 - Unidades: grados, % de pendiente y mm/m.
@@ -19,7 +36,7 @@ Usa el sensor de gravedad (acelerómetro + giróscopo) o, si no lo hay, el acele
 - **Calibrar sensor** en dos posiciones (medir, girar 180° en el mismo sitio y volver a medir): elimina el error
   propio del sensor.
 - Fijar lectura, filtro rápido/normal/estable, aviso con pitido y vibración al quedar nivelado,
-  bloqueo del giro de pantalla (por defecto activado) y pantalla siempre encendida.
+  pantalla horizontal por defecto (también vertical o automática) y pantalla siempre encendida.
 
 ## Compilar
 

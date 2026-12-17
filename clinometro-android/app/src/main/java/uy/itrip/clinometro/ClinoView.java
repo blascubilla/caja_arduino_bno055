@@ -14,7 +14,7 @@ import java.util.Locale;
 
 /** Dibujo de los tres modos: nivel de burbuja, transportador de canto y escora del barco. */
 class ClinoView extends View {
-    static final int SUPERFICIE = 0, BORDE = 1, ESCORA = 2;
+    static final int SUPERFICIE = 0, BORDE = 1, ESCORA = 2, CALADOS = 3;
 
     static final int TEXTO = 0xFFE8F0F2, TEXTO2 = 0xFF8FA3AD, VERDE = 0xFF8BE36B, AMBAR = 0xFFF2C14E,
             ROJO = 0xFFF07167, AZUL = 0xFF5BC0EB, LINEA = 0xFF2C3A42, TARJETA = 0xFF172026;
@@ -29,6 +29,8 @@ class ClinoView extends View {
     double angulo, desvio;         // borde
     double escora, maxBabor, maxEstribor, media; // escora (estribor positivo)
     boolean nivelado, fijado;
+    // calados (m)
+    double caladoProa = Double.NaN, caladoPopa = Double.NaN, maxPopa = 4.30;
     String etiquetaX = "", etiquetaY = "";
 
     ClinoView(Context c) {
@@ -52,7 +54,8 @@ class ClinoView extends View {
         c.drawRoundRect(0, 0, getWidth(), getHeight(), 18 * d, 18 * d, p);
         if (modo == SUPERFICIE) superficie(c);
         else if (modo == BORDE) borde(c);
-        else escora(c);
+        else if (modo == ESCORA) escora(c);
+        else calados(c);
         if (fijado) {
             p.setStyle(Paint.Style.FILL);
             p.setColor(AMBAR);
@@ -318,6 +321,104 @@ class ClinoView extends View {
         p.setTextAlign(Paint.Align.LEFT);
         c.drawText(String.format(Locale.getDefault(), "máx. babor %.0f°  ·  máx. estribor %.0f°", maxBabor, maxEstribor),
                 14 * d, getHeight() - 14 * d, p);
+    }
+
+    // ------------------------------------------------------------------ Calados (barco de perfil)
+
+    private void calados(Canvas c) {
+        float w = getWidth(), h = getHeight();
+        float barra = 46 * d, m = 16 * d;
+        float x0 = m + 10 * d, x1 = w - barra - m * 2;          // popa y proa
+        float wl = h * 0.42f;                                     // flotación
+        double maxEscala = Math.max(maxPopa + 0.8, Double.isNaN(caladoPopa) ? 0 : Math.max(caladoPopa, caladoProa) + 0.3);
+        float k = (float) ((h - wl - 28 * d) / maxEscala);         // px por metro (escala vertical exagerada)
+        double pr = Double.isNaN(caladoProa) ? maxPopa * 0.8 : caladoProa;
+        double po = Double.isNaN(caladoPopa) ? maxPopa * 0.8 : caladoPopa;
+        float quillaPopa = wl + (float) po * k, quillaProa = wl + (float) pr * k;
+        float puntal = (float) (maxPopa + 1.6) * k;
+
+        // Cielo y agua
+        p.setShader(null);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF1A3A4A);
+        c.drawRect(m * 0.5f, wl, x1 + 26 * d, h - m * 0.5f, p);
+
+        // Casco
+        float pendiente = (quillaProa - quillaPopa) / (x1 - x0);
+        camino.reset();
+        camino.moveTo(x0, quillaPopa - puntal);                                   // cubierta en popa
+        camino.lineTo(x1 - 6 * d, quillaProa - puntal - 10 * d);                  // cubierta hasta proa (algo de arrufo)
+        camino.lineTo(x1 + 18 * d, quillaProa - puntal - 14 * d);                 // roda
+        camino.lineTo(x1, quillaProa);                                            // pie de roda
+        camino.lineTo(x0 + 14 * d, quillaPopa + pendiente * 14 * d);              // quilla
+        camino.lineTo(x0, quillaPopa - 6 * d);                                    // espejo
+        camino.close();
+        p.setColor(0xFFDCE6EA);
+        c.drawPath(camino, p);
+        // Superestructura en popa
+        p.setColor(0xFFB8C6CC);
+        float sx0 = x0 + (x1 - x0) * 0.04f, sx1 = x0 + (x1 - x0) * 0.24f;
+        float ySup = quillaPopa + pendiente * (sx0 - x0) - puntal;
+        c.drawRect(sx0, ySup - puntal * 0.55f, sx1, ySup + 1, p);
+
+        // Rampa de popa: cota a la que entra agua (calado máximo de popa)
+        float yRampa = quillaPopa - (float) maxPopa * k;
+        p.setColor(ROJO);
+        p.setStrokeWidth(4 * d);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        c.drawLine(x0 - 2 * d, yRampa, x0 + 26 * d, yRampa + pendiente * 26 * d, p);
+        p.setStrokeCap(Paint.Cap.BUTT);
+
+        // Agua por delante del casco (parte sumergida más oscura)
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0x884FA3C7);
+        c.drawRect(m * 0.5f, wl, x1 + 26 * d, h - m * 0.5f, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2 * d);
+        p.setColor(AZUL);
+        c.drawLine(m * 0.5f, wl, x1 + 26 * d, wl, p);
+
+        // Textos de calado
+        p.setStyle(Paint.Style.FILL);
+        p.setTextSize(15 * d);
+        p.setTypeface(Typeface.DEFAULT_BOLD);
+        p.setTextAlign(Paint.Align.LEFT);
+        p.setColor(TEXTO);
+        if (!Double.isNaN(caladoPopa)) {
+            c.drawText(String.format(Locale.getDefault(), "Popa %.2f m", caladoPopa), x0,
+                    48 * d, p);
+            p.setTextAlign(Paint.Align.RIGHT);
+            c.drawText(String.format(Locale.getDefault(), "Proa %.2f m", caladoProa), x1 + 18 * d,
+                    48 * d, p);
+        }
+        p.setTypeface(Typeface.DEFAULT);
+        p.setTextAlign(Paint.Align.LEFT);
+        p.setTextSize(11 * d);
+        p.setColor(ROJO);
+        c.drawText(String.format(Locale.getDefault(), "rampa %.2f m", maxPopa), x0 + 30 * d, yRampa + 4 * d, p);
+        p.setColor(TEXTO2);
+        c.drawText("Escala vertical exagerada", m, h - m * 0.9f, p);
+
+        // Barra de calado de popa frente al máximo
+        float bx0 = w - barra - m * 0.5f, bx1 = w - m * 0.5f, by0 = m * 1.6f, by1 = h - m * 1.6f;
+        p.setColor(0xFF1E2A30);
+        c.drawRoundRect(bx0, by0, bx1, by1, 10 * d, 10 * d, p);
+        double tope = maxPopa + 0.5;
+        if (!Double.isNaN(caladoPopa)) {
+            double margen = maxPopa - caladoPopa;
+            p.setColor(margen > 0.30 ? VERDE : margen > 0.10 ? AMBAR : ROJO);
+            float y = by1 - (float) (Math.max(0, Math.min(tope, caladoPopa)) / tope) * (by1 - by0);
+            c.drawRoundRect(bx0 + 6 * d, y, bx1 - 6 * d, by1 - 6 * d, 6 * d, 6 * d, p);
+        }
+        float ym = by1 - (float) (maxPopa / tope) * (by1 - by0);
+        p.setColor(ROJO);
+        c.drawRect(bx0 - 4 * d, ym - 1.5f * d, bx1 + 4 * d, ym + 1.5f * d, p);
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setColor(TEXTO2);
+        p.setTextSize(10 * d);
+        c.drawText("POPA", (bx0 + bx1) / 2, by0 - 4 * d, p);
+        c.drawText(String.format(Locale.getDefault(), "%.2f", maxPopa), (bx0 + bx1) / 2, ym - 5 * d, p);
     }
 
     private float s(float rad) {

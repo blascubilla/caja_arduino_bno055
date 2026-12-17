@@ -71,9 +71,50 @@ final class Inclinacion {
         return grados(Math.atan2(-sx, sy));
     }
 
-    /** Cabeceo con la tablet vertical: positivo = la parte de arriba de la pantalla se inclina hacia atrás (alejándose). */
+    /**
+     * Cabeceo con la tablet vertical y la pantalla mirando a popa (en la línea de crujía).
+     * Si la proa sube (el barco se apopa), la parte de arriba de la tablet se va hacia popa, hacia
+     * quien la mira, y la pantalla queda algo más mirando al cielo: sz positivo.
+     * Positivo = proa arriba / apopado.
+     */
     static double cabeceo(double sx, double sy, double sz) {
-        return grados(Math.atan2(-sz, Math.hypot(sx, sy)));
+        return grados(Math.atan2(sz, Math.hypot(sx, sy)));
+    }
+
+    /**
+     * Calados estimados a partir del cambio de cabeceo desde la referencia.
+     * El barco gira alrededor del centro de flotación (F): lo que está a popa de F se hunde
+     * y lo que está a proa sube, y a todo se le suma el hundimiento paralelo (carga embarcada / TPC).
+     *
+     * @param proa0     calado de proa leído en la referencia (m)
+     * @param popa0     calado de popa leído en la referencia (m)
+     * @param eslora    distancia entre las marcas de calado de proa y popa (m)
+     * @param fPopa     distancia del centro de flotación a las marcas de popa (m)
+     * @param dCabeceo  cambio de cabeceo desde la referencia (grados, positivo = se apopa)
+     * @param hundim    hundimiento paralelo estimado (m)
+     * @return {calado proa, calado popa, asiento (positivo = por popa), calado medio}
+     */
+    static double[] calados(double proa0, double popa0, double eslora, double fPopa, double dCabeceo, double hundim) {
+        double t = Math.tan(Math.toRadians(dCabeceo));
+        double popa = popa0 + hundim + fPopa * t;
+        double proa = proa0 + hundim - (eslora - fPopa) * t;
+        return new double[]{proa, popa, popa - proa, (proa + popa) / 2};
+    }
+
+    /** Cambio de cabeceo (grados) con el que la popa llegaría a un calado dado, con el hundimiento actual. */
+    static double cabeceoParaPopa(double popaObjetivo, double popa0, double fPopa, double hundim) {
+        if (fPopa <= 0) return Double.NaN;
+        return grados(Math.atan((popaObjetivo - popa0 - hundim) / fPopa));
+    }
+
+    /**
+     * Eslora "efectiva" deducida de una lectura real: si el asiento cambió dAsiento metros y el
+     * cabeceo cambió dCabeceo grados, la distancia entre marcas que cuadra es dAsiento / tan(dCabeceo).
+     * Corrige a la vez errores de eslora y de alineación de la tablet.
+     */
+    static double esloraEfectiva(double dAsiento, double dCabeceo) {
+        double t = Math.tan(Math.toRadians(dCabeceo));
+        return Math.abs(t) < 1e-6 ? Double.NaN : dAsiento / t;
     }
 
     static final String[] UNIDADES = {"°", "%", "mm/m"};

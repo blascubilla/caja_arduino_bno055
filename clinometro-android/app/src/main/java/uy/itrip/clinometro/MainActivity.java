@@ -18,25 +18,31 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends Activity implements SensorEventListener {
-    private static final String[] MODOS = {"Superficie", "Canto", "Escora"};
+    private static final String[] MODOS = {"Superficie", "Canto", "Escora", "Calados"};
     private static final String[] SUAVIZADO = {"Rápido", "Normal", "Estable"};
     private static final double[] ALFA = {0.35, 0.12, 0.035};
+    private static final String[] GIRO = {"horizontal", "vertical", "automática"};
     private static final double UMBRAL_NIVEL = 0.2;
+    private static final int M_SUP = 1, M_CANTO = 2, M_ESC = 4, M_CAL = 8, TODOS = 15;
 
     private SharedPreferences pref;
     private SensorManager sm;
@@ -44,10 +50,12 @@ public class MainActivity extends Activity implements SensorEventListener {
     private ToneGenerator tono;
 
     private ClinoView vista;
-    private LinearLayout fila, panel;
+    private LinearLayout fila, panel, cajaBotones;
     private TextView valor1, valor2, valor3, info;
-    private final Button[] botonesModo = new Button[3];
-    private Button btnFijar, btnUnidad, btnSuave, btnSonido, btnGiro;
+    private final Button[] botonesModo = new Button[MODOS.length];
+    private Button btnFijar, btnUnidad, btnSuave, btnSonido, btnGiro, btnAlarma;
+    private final List<Button> botones = new ArrayList<>();
+    private final List<Integer> mascaras = new ArrayList<>();
 
     // Gravedad filtrada en el sistema del dispositivo (unidades de g)
     private double gx = Double.NaN, gy, gz;
@@ -57,18 +65,21 @@ public class MainActivity extends Activity implements SensorEventListener {
     // Escora
     private double maxBabor, maxEstribor;
     private final ArrayDeque<double[]> historial = new ArrayDeque<>();
+    // Cabeceo (para calados): {tiempo, cabeceo}
+    private final ArrayDeque<double[]> cabeceos = new ArrayDeque<>();
 
     // Calibración de dos posiciones
     private int pasoCalibracion;
     private double cal1x, cal1y;
 
-    private long ultimoDibujo;
+    private long ultimoDibujo, ultimaAlarma;
+    private int nivelAlarma;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         pref = getSharedPreferences("clino", MODE_PRIVATE);
-        modo = pref.getInt("modo", 0);
+        modo = Math.min(pref.getInt("modo", 0), MODOS.length - 1);
         unidad = pref.getInt("unidad", 0);
         suave = pref.getInt("suave", 1);
         sm = getSystemService(SensorManager.class);
@@ -76,7 +87,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         sensor = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_GRAVITY);
         if (sensor == null && sm != null) sensor = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
         try {
-            tono = new ToneGenerator(AudioManager.STREAM_MUSIC, 70);
+            tono = new ToneGenerator(AudioManager.STREAM_ALARM, 90);
         } catch (RuntimeException ignored) {
         }
         construir();
@@ -124,7 +135,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         return t;
     }
 
-    private Button boton(String s, View.OnClickListener l) {
+    private Button boton(String s, int mascara, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(s);
         b.setAllCaps(false);
@@ -137,6 +148,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         b.setStateListAnimator(null);
         b.setMinHeight(dp(46));
         b.setOnClickListener(l);
+        if (mascara != 0) {
+            botones.add(b);
+            mascaras.add(mascara);
+        }
         return b;
     }
 
@@ -149,9 +164,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         LinearLayout arriba = new LinearLayout(this);
         arriba.setGravity(Gravity.CENTER_VERTICAL);
         arriba.addView(texto("Clinómetro", 22, ClinoView.TEXTO, true), new LinearLayout.LayoutParams(0, -2, 1));
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < MODOS.length; i++) {
             final int m = i;
-            Button b = boton(MODOS[i], v -> cambiarModo(m));
+            Button b = boton(MODOS[i], 0, v -> cambiarModo(m));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(42));
             lp.setMarginStart(dp(6));
             arriba.addView(b, lp);
@@ -165,67 +180,73 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        valor1 = texto("—", 46, ClinoView.TEXTO, true);
+        valor1 = texto("—", 44, ClinoView.TEXTO, true);
         valor2 = texto("", 20, ClinoView.TEXTO, false);
         valor3 = texto("", 16, ClinoView.TEXTO2, false);
         info = texto("", 13, ClinoView.TEXTO2, false);
-        info.setPadding(0, dp(8), 0, dp(8));
+        info.setPadding(0, dp(8), 0, dp(4));
         panel.addView(valor1);
         panel.addView(valor2);
         panel.addView(valor3);
         panel.addView(info);
+        cajaBotones = new LinearLayout(this);
+        cajaBotones.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(cajaBotones);
 
-        btnFijar = boton("Fijar lectura", v -> {
+        // Calados
+        boton("Leer calados (referencia)", M_CAL, v -> dialogoReferencia());
+        boton("Datos del buque", M_CAL, v -> dialogoBuque());
+        boton("Carga embarcada", M_CAL, v -> dialogoCarga());
+        btnAlarma = boton("", M_CAL, v -> {
+            pref.edit().putBoolean("alarmaCal", !pref.getBoolean("alarmaCal", true)).apply();
+            actualizarBotones();
+        });
+
+        btnFijar = boton("Fijar lectura", TODOS, v -> {
             fijado = !fijado;
             btnFijar.setText(fijado ? "Soltar" : "Fijar lectura");
             vista.fijado = fijado;
             vista.invalidate();
         });
-        Button btnCero = boton("Poner a cero aquí", v -> ponerCero());
-        Button btnQuitarCero = boton("Quitar cero", v -> quitarCero());
-        Button btnCal = boton("Calibrar sensor", v -> calibrar());
-        btnUnidad = boton("", v -> {
+        boton("Poner a cero aquí", M_SUP | M_CANTO | M_ESC, v -> ponerCero());
+        boton("Quitar cero", M_SUP | M_CANTO | M_ESC, v -> quitarCero());
+        boton("Calibrar sensor", M_SUP | M_CANTO | M_ESC, v -> calibrar());
+        btnUnidad = boton("", M_SUP | M_CANTO, v -> {
             unidad = (unidad + 1) % 3;
             pref.edit().putInt("unidad", unidad).apply();
             actualizarBotones();
         });
-        btnSuave = boton("", v -> {
+        btnSuave = boton("", TODOS, v -> {
             suave = (suave + 1) % 3;
             pref.edit().putInt("suave", suave).apply();
             actualizarBotones();
         });
-        btnSonido = boton("", v -> {
+        btnSonido = boton("", M_SUP | M_CANTO, v -> {
             pref.edit().putBoolean("sonido", !pref.getBoolean("sonido", true)).apply();
             actualizarBotones();
         });
-        btnGiro = boton("", v -> {
-            pref.edit().putBoolean("bloqueo", !pref.getBoolean("bloqueo", true)).apply();
+        btnGiro = boton("", TODOS, v -> {
+            pref.edit().putInt("giro", (pref.getInt("giro", 0) + 1) % GIRO.length).apply();
             aplicarGiro();
             actualizarBotones();
         });
-        Button btnMax = boton("Reiniciar máximos", v -> {
+        boton("Reiniciar máximos", M_ESC, v -> {
             maxBabor = maxEstribor = 0;
             historial.clear();
         });
-        Button btnLado = boton("Invertir babor/estribor", v -> {
-            pref.edit().putBoolean("invertir", !pref.getBoolean("invertir", false)).apply();
+        boton("Pantalla mira a proa / popa", M_ESC | M_CAL, v -> {
+            boolean inv = !pref.getBoolean("invertir", false);
+            pref.edit().putBoolean("invertir", inv).apply();
             maxBabor = maxEstribor = 0;
-            Toast.makeText(this, "Babor y estribor invertidos", Toast.LENGTH_SHORT).show();
-        });
-        Button[][] filas = {{btnFijar, btnCero}, {btnQuitarCero, btnCal}, {btnUnidad, btnSuave},
-                {btnSonido, btnGiro}, {btnMax, btnLado}};
-        for (Button[] par : filas) {
-            LinearLayout f = new LinearLayout(this);
-            for (int i = 0; i < par.length; i++) {
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-                if (i > 0) lp.setMarginStart(dp(8));
-                f.addView(par[i], lp);
+            cabeceos.clear();
+            Toast.makeText(this, inv ? "Ahora: pantalla mirando a PROA" : "Ahora: pantalla mirando a POPA",
+                    Toast.LENGTH_LONG).show();
+            if (pref.contains("cRef")) {
+                Toast.makeText(this, "Vuelve a leer los calados para fijar una referencia nueva", Toast.LENGTH_LONG).show();
+                pref.edit().remove("cRef").apply();
             }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = dp(8);
-            panel.addView(f, lp);
-            if (par[0] == btnMax) f.setTag("escora");
-        }
+        });
+
         ScrollView sv = new ScrollView(this);
         sv.addView(panel);
         fila.addView(sv);
@@ -233,6 +254,30 @@ public class MainActivity extends Activity implements SensorEventListener {
         setContentView(raiz);
         orientar(getResources().getConfiguration());
         cambiarModo(modo);
+    }
+
+    /** Coloca de dos en dos los botones que tienen sentido en el modo actual. */
+    private void ponerBotones() {
+        cajaBotones.removeAllViews();
+        LinearLayout f = null;
+        int enFila = 0;
+        for (int i = 0; i < botones.size(); i++) {
+            Button b = botones.get(i);
+            if (b.getParent() != null) ((LinearLayout) b.getParent()).removeView(b);
+            if ((mascaras.get(i) & (1 << modo)) == 0) continue;
+            if (f == null || enFila == 2) {
+                f = new LinearLayout(this);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                lp.topMargin = dp(8);
+                cajaBotones.addView(f, lp);
+                enFila = 0;
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (enFila > 0) lp.setMarginStart(dp(8));
+            f.addView(b, lp);
+            enFila++;
+        }
+        if (f != null && enFila == 1) f.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
     }
 
     private void orientar(Configuration c) {
@@ -259,36 +304,37 @@ public class MainActivity extends Activity implements SensorEventListener {
         pref.edit().putInt("modo", m).apply();
         vista.modo = m;
         pasoCalibracion = 0;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < MODOS.length; i++) {
             GradientDrawable g = new GradientDrawable();
             g.setColor(i == m ? 0xFF8BE36B : 0xFF22303A);
             g.setCornerRadius(dp(22));
             botonesModo[i].setBackground(g);
             botonesModo[i].setTextColor(i == m ? 0xFF0F1418 : ClinoView.TEXTO);
         }
-        for (int i = 0; i < panel.getChildCount(); i++) {
-            View v = panel.getChildAt(i);
-            if ("escora".equals(v.getTag())) v.setVisibility(m == 2 ? View.VISIBLE : View.GONE);
-        }
+        ponerBotones();
+        valor1.setTextColor(ClinoView.TEXTO);
         info.setText(m == 0 ? "Apoya la tablet tumbada sobre la superficie. La burbuja va hacia el lado más alto."
                 : m == 1 ? "Apoya la tablet de canto (de pie) sobre su borde largo o corto, o contra la superficie a medir."
-                : "Fija la tablet vertical en un mamparo con la pantalla mirando a popa. "
-                + "Con el barco adrizado en puerto, pulsa «Poner a cero aquí».");
+                : m == 2 ? "Fija la tablet vertical en un mamparo con la pantalla mirando a popa. "
+                + "Con el barco adrizado en puerto, pulsa «Poner a cero aquí»."
+                : "");
         actualizarBotones();
         vista.invalidate();
     }
 
     private void actualizarBotones() {
-        btnUnidad.setText("Unidad: " + Inclinacion.UNIDADES[modo == 2 ? 0 : unidad]);
-        btnUnidad.setEnabled(modo != 2);
+        btnUnidad.setText("Unidad: " + Inclinacion.UNIDADES[unidad]);
         btnSuave.setText("Filtro: " + SUAVIZADO[suave]);
         btnSonido.setText(pref.getBoolean("sonido", true) ? "Aviso al nivelar: sí" : "Aviso al nivelar: no");
-        btnGiro.setText(pref.getBoolean("bloqueo", true) ? "Giro bloqueado" : "Giro automático");
+        btnGiro.setText("Pantalla: " + GIRO[pref.getInt("giro", 0)]);
+        btnAlarma.setText(pref.getBoolean("alarmaCal", true) ? "Alarma de calado: sí" : "Alarma de calado: no");
     }
 
+    /** Por defecto horizontal fija (no gira sola al mover la tablet, importante en un clinómetro). */
     private void aplicarGiro() {
-        setRequestedOrientation(pref.getBoolean("bloqueo", true)
-                ? ActivityInfo.SCREEN_ORIENTATION_LOCKED : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        int g = pref.getInt("giro", 0);
+        setRequestedOrientation(g == 0 ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                : g == 1 ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
     }
 
     // ================================================================ Sensor
@@ -306,8 +352,9 @@ public class MainActivity extends Activity implements SensorEventListener {
             gy += a * (y - gy);
             gz += a * (z - gz);
         }
-        if (modo == 2) registrarEscora();
         long ahora = SystemClock.uptimeMillis();
+        if (modo == 2) registrarEscora();
+        if (modo == 3) registrarCabeceo(ahora);
         if (ahora - ultimoDibujo >= 50 && !fijado) {
             ultimoDibujo = ahora;
             mostrar();
@@ -342,6 +389,13 @@ public class MainActivity extends Activity implements SensorEventListener {
         return pref.getBoolean("invertir", false) ? -h : h;
     }
 
+    /** Cabeceo positivo = proa arriba (apopado), teniendo en cuenta hacia dónde mira la pantalla. */
+    private double cabeceoActual() {
+        double[] s = pantalla();
+        double c = Inclinacion.cabeceo(s[0], s[1], s[2]);
+        return pref.getBoolean("invertir", false) ? -c : c;
+    }
+
     private void registrarEscora() {
         double h = escoraActual();
         if (h > maxEstribor) maxEstribor = h;
@@ -351,8 +405,32 @@ public class MainActivity extends Activity implements SensorEventListener {
         while (!historial.isEmpty() && ahora - historial.peekFirst()[0] > 30_000) historial.removeFirst();
     }
 
+    private void registrarCabeceo(long ahora) {
+        cabeceos.addLast(new double[]{ahora, cabeceoActual()});
+        long ventana = Math.round(pref.getFloat("promedio", 15) * 1000);
+        while (!cabeceos.isEmpty() && ahora - cabeceos.peekFirst()[0] > ventana) cabeceos.removeFirst();
+    }
+
+    /** {media, desviación típica, segundos acumulados} del cabeceo en la ventana de promedio. */
+    private double[] cabeceoMedio() {
+        if (cabeceos.isEmpty()) return new double[]{Double.NaN, 0, 0};
+        double s = 0, s2 = 0;
+        for (double[] m : cabeceos) {
+            s += m[1];
+            s2 += m[1] * m[1];
+        }
+        int n = cabeceos.size();
+        double media = s / n;
+        double seg = (cabeceos.peekLast()[0] - cabeceos.peekFirst()[0]) / 1000.0;
+        return new double[]{media, Math.sqrt(Math.max(0, s2 / n - media * media)), seg};
+    }
+
     private void mostrar() {
         if (Double.isNaN(gx)) return;
+        if (modo == 3) {
+            mostrarCalados();
+            return;
+        }
         double[] s = pantalla();
         boolean nivelado = false;
         if (modo == 0) {
@@ -397,14 +475,14 @@ public class MainActivity extends Activity implements SensorEventListener {
                 for (double[] m : historial) suma += m[1];
                 media = suma / historial.size();
             }
-            double cab = Inclinacion.cabeceo(s[0], s[1], s[2]) - pref.getFloat("ceroCabeceo", 0);
+            double cab = cabeceoActual() - pref.getFloat("ceroCabeceo", 0);
             valor1.setText(String.format(Locale.getDefault(), "%.1f°", Math.abs(h)));
             valor1.setTextColor(Math.abs(h) < 0.5 ? ClinoView.TEXTO : h > 0 ? ClinoView.VERDE : ClinoView.ROJO);
             valor2.setText(Math.abs(h) < 0.5 ? "Adrizado" : (h > 0 ? "Escora a estribor" : "Escora a babor")
                     + (Double.isNaN(media) ? "" : String.format(Locale.getDefault(), " · media 30 s: %.1f° %s",
                     Math.abs(media), Math.abs(media) < 0.5 ? "" : media > 0 ? "Er" : "Br")));
             valor3.setText(String.format(Locale.getDefault(), "Cabeceo %.1f° %s · máx. Br %.0f° / Er %.0f°",
-                    Math.abs(cab), Math.abs(cab) < 0.5 ? "" : cab > 0 ? "proa arriba" : "proa abajo",
+                    Math.abs(cab), Math.abs(cab) < 0.1 ? "" : cab > 0 ? "proa arriba" : "proa abajo",
                     maxBabor, maxEstribor));
             vista.escora = h;
             vista.media = media;
@@ -415,7 +493,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         vista.nivelado = nivelado;
         vista.invalidate();
 
-        if (nivelado && !estabaNivelado && pref.getBoolean("sonido", true) && modo != 2) avisar();
+        if (nivelado && !estabaNivelado && pref.getBoolean("sonido", true) && modo != 2) avisar(false);
         estabaNivelado = nivelado;
     }
 
@@ -432,10 +510,256 @@ public class MainActivity extends Activity implements SensorEventListener {
         return sb.toString();
     }
 
-    private void avisar() {
-        if (tono != null) tono.startTone(ToneGenerator.TONE_PROP_BEEP, 120);
+    private void avisar(boolean alarma) {
+        if (tono != null) tono.startTone(alarma ? ToneGenerator.TONE_CDMA_HIGH_L : ToneGenerator.TONE_PROP_BEEP,
+                alarma ? 900 : 120);
         Vibrator v = getSystemService(Vibrator.class);
-        if (v != null && v.hasVibrator()) v.vibrate(VibrationEffect.createOneShot(60, VibrationEffect.DEFAULT_AMPLITUDE));
+        if (v != null && v.hasVibrator()) {
+            v.vibrate(VibrationEffect.createOneShot(alarma ? 700 : 60, VibrationEffect.DEFAULT_AMPLITUDE));
+        }
+    }
+
+    // ================================================================ Calados
+
+    private double eslora() { return pref.getFloat("eslora", 0); }
+
+    private double fPopa() {
+        double f = pref.getFloat("fPopa", -1);
+        return f > 0 ? f : eslora() / 2;
+    }
+
+    private double maxPopa() { return pref.getFloat("maxPopa", 4.30f); }
+
+    private double hundimiento() {
+        double tpc = pref.getFloat("tpc", 0), t = pref.getFloat("cargaT", 0);
+        return tpc > 0 ? t / (tpc * 100) : 0;
+    }
+
+    /** Calados estimados ahora, o null si falta la referencia, la eslora o el promedio. */
+    private double[] estimar() {
+        double[] m = cabeceoMedio();
+        if (!pref.contains("cRef") || eslora() <= 0 || Double.isNaN(m[0])) return null;
+        double dc = m[0] - pref.getFloat("cRef", 0);
+        return Inclinacion.calados(pref.getFloat("cProa0", 0), pref.getFloat("cPopa0", 0), eslora(), fPopa(), dc, hundimiento());
+    }
+
+    private void mostrarCalados() {
+        double[] m = cabeceoMedio();
+        double max = maxPopa();
+        vista.maxPopa = max;
+        if (eslora() <= 0) {
+            valor1.setText("Faltan datos");
+            valor1.setTextColor(ClinoView.AMBAR);
+            valor2.setText("Pulsa «Datos del buque» e introduce la eslora entre marcas de calado.");
+            valor3.setText("");
+            info.setText(ayudaCalados());
+            vista.caladoPopa = vista.caladoProa = Double.NaN;
+            vista.invalidate();
+            return;
+        }
+        if (!pref.contains("cRef")) {
+            valor1.setText("Sin referencia");
+            valor1.setTextColor(ClinoView.AMBAR);
+            valor2.setText("Lee los calados de proa y popa en las marcas y pulsa «Leer calados».");
+            valor3.setText(Double.isNaN(m[0]) ? "" : String.format(Locale.getDefault(),
+                    "Cabeceo medio %.2f° (±%.2f°) en %.0f s", m[0], m[1], m[2]));
+            info.setText(ayudaCalados());
+            vista.caladoPopa = vista.caladoProa = Double.NaN;
+            vista.invalidate();
+            return;
+        }
+        double[] c = estimar();
+        if (c == null) return;
+        double dc = m[0] - pref.getFloat("cRef", 0);
+        double margen = max - c[1];
+        double angMax = Inclinacion.cabeceoParaPopa(max, pref.getFloat("cPopa0", 0), fPopa(), hundimiento());
+
+        valor1.setText(String.format(Locale.getDefault(), "Popa %.2f m", c[1]));
+        valor1.setTextColor(margen > 0.30 ? ClinoView.VERDE : margen > 0.10 ? ClinoView.AMBAR : ClinoView.ROJO);
+        valor2.setText(String.format(Locale.getDefault(), "Proa %.2f m · asiento %.2f m %s", c[0], Math.abs(c[2]),
+                Math.abs(c[2]) < 0.01 ? "(aguas iguales)" : c[2] > 0 ? "por popa" : "por proa"));
+        String estado = margen <= 0 ? "⚠ CALADO MÁXIMO DE POPA SUPERADO"
+                : String.format(Locale.getDefault(), "Margen hasta %.2f m: %.2f m", max, margen);
+        valor3.setText(estado + String.format(Locale.getDefault(),
+                "\nΔ cabeceo %+.2f° (%s) · la popa llega a %.2f m con %+.2f°",
+                dc, dc > 0.02 ? "se apopa" : dc < -0.02 ? "se aproa" : "sin cambio", max, angMax));
+        valor3.setTextColor(margen <= 0.10 ? ClinoView.ROJO : ClinoView.TEXTO2);
+
+        StringBuilder sb = new StringBuilder();
+        double h = hundimiento();
+        if (h > 0) {
+            sb.append(String.format(Locale.getDefault(), "Incluye hundimiento por carga: %.2f m (%.0f t, TPC %.1f t/cm).",
+                    h, pref.getFloat("cargaT", 0), pref.getFloat("tpc", 0)));
+        } else {
+            sb.append("Sin hundimiento: solo se calcula el cambio de asiento. Al cargar el barco también se hunde; "
+                    + "indica la carga embarcada (con el TPC) o vuelve a leer los calados de vez en cuando.");
+        }
+        sb.append(String.format(Locale.getDefault(), "\nLectura: media de %.0f s, ±%.2f° %s",
+                m[2], m[1], m[1] < 0.05 ? "(estable)" : m[1] < 0.2 ? "(algo de movimiento)" : "(mucho movimiento, poco fiable)"));
+        long minutos = (System.currentTimeMillis() - pref.getLong("cRefT", 0)) / 60_000;
+        sb.append(String.format(Locale.getDefault(), "\nReferencia: proa %.2f / popa %.2f m, hace %d min. Eslora %.1f m, F a %.1f m de popa.",
+                pref.getFloat("cProa0", 0), pref.getFloat("cPopa0", 0), minutos, eslora(), fPopa()));
+        info.setText(sb);
+
+        vista.caladoPopa = c[1];
+        vista.caladoProa = c[0];
+        vista.invalidate();
+
+        // Alarma: aviso al entrar en los últimos 10 cm y alarma repetida al superar el máximo
+        int nivel = margen <= 0 ? 2 : margen <= 0.10 ? 1 : 0;
+        long ahora = SystemClock.uptimeMillis();
+        if (pref.getBoolean("alarmaCal", true) && m[2] >= 3) {
+            if (nivel == 2 && ahora - ultimaAlarma > 3000) {
+                ultimaAlarma = ahora;
+                avisar(true);
+            } else if (nivel == 1 && nivelAlarma == 0) {
+                avisar(false);
+            }
+        }
+        nivelAlarma = nivel;
+    }
+
+    private String ayudaCalados() {
+        return "Cómo usarlo:\n"
+                + "1. Fija la tablet vertical (de canto, en horizontal) sobre la consola, en la línea de crujía, con la "
+                + "pantalla mirando a popa y bien perpendicular a crujía. Que no se mueva durante la carga.\n"
+                + "2. «Datos del buque»: eslora entre marcas de calado, calado máximo de popa y, si lo tienes, el TPC "
+                + "y la posición del centro de flotación.\n"
+                + "3. Lee los calados reales en las marcas y pulsa «Leer calados».\n"
+                + "4. Mientras se carga, la app calcula cuánto se apopa y estima los calados. "
+                + "Vuelve a leer los calados de vez en cuando para corregir.";
+    }
+
+    private EditText campo(LinearLayout padre, String etiqueta, double valor, String pista) {
+        TextView t = texto(etiqueta, 14, 0xFFB0BEC5, false);
+        t.setPadding(0, dp(10), 0, 0);
+        padre.addView(t);
+        EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        if (!Double.isNaN(valor)) e.setText(String.format(Locale.getDefault(), "%.2f", valor));
+        e.setHint(pista);
+        e.setSelectAllOnFocus(true);
+        padre.addView(e);
+        return e;
+    }
+
+    private static double leer(EditText e) {
+        try {
+            return Double.parseDouble(e.getText().toString().trim().replace(',', '.'));
+        } catch (NumberFormatException ex) {
+            return Double.NaN;
+        }
+    }
+
+    private LinearLayout marco() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(22), dp(4), dp(22), 0);
+        return l;
+    }
+
+    private void dialogoBuque() {
+        LinearLayout l = marco();
+        EditText eL = campo(l, "Eslora entre marcas de calado de proa y popa (m)", eslora() > 0 ? eslora() : Double.NaN, "p. ej. 60");
+        double f = pref.getFloat("fPopa", -1);
+        EditText eF = campo(l, "Centro de flotación (F): distancia desde las marcas de popa (m). Vacío = en el medio",
+                f > 0 ? f : Double.NaN, "opcional, del cuadernillo de estabilidad");
+        EditText eM = campo(l, "Calado máximo de popa (entrada de agua por la rampa) (m)", maxPopa(), "4.30");
+        double tpc = pref.getFloat("tpc", 0);
+        EditText eT = campo(l, "TPC: toneladas por centímetro de inmersión (t/cm)", tpc > 0 ? tpc : Double.NaN, "opcional");
+        EditText eP = campo(l, "Promedio de la lectura (segundos)", pref.getFloat("promedio", 15), "15");
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        new AlertDialog.Builder(this).setTitle("Datos del buque").setView(sv)
+                .setPositiveButton("Guardar", (d, w) -> {
+                    SharedPreferences.Editor e = pref.edit();
+                    double vL = leer(eL), vF = leer(eF), vM = leer(eM), vT = leer(eT), vP = leer(eP);
+                    if (vL > 5 && vL < 400) e.putFloat("eslora", (float) vL);
+                    if (vF > 0 && vF < (vL > 5 ? vL : eslora())) e.putFloat("fPopa", (float) vF); else e.remove("fPopa");
+                    if (vM > 0.5 && vM < 30) e.putFloat("maxPopa", (float) vM);
+                    if (vT > 0) e.putFloat("tpc", (float) vT); else e.remove("tpc");
+                    if (vP >= 2 && vP <= 120) e.putFloat("promedio", (float) vP);
+                    e.apply();
+                })
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    private void dialogoReferencia() {
+        double[] m = cabeceoMedio();
+        if (Double.isNaN(m[0]) || m[2] < 3) {
+            Toast.makeText(this, "Espera unos segundos a que se estabilice la lectura", Toast.LENGTH_LONG).show();
+            return;
+        }
+        double[] est = estimar();
+        LinearLayout l = marco();
+        TextView t = texto("Lee los calados en las marcas ahora. La app guarda el cabeceo actual como referencia.",
+                14, 0xFFB0BEC5, false);
+        l.addView(t);
+        EditText eProa = campo(l, "Calado de proa (m)", est != null ? est[0] : Double.NaN, "p. ej. 3.60");
+        EditText ePopa = campo(l, "Calado de popa (m)", est != null ? est[1] : Double.NaN, "p. ej. 3.20");
+        new AlertDialog.Builder(this).setTitle("Leer calados").setView(l)
+                .setPositiveButton("Guardar", (d, w) -> {
+                    double proa = leer(eProa), popa = leer(ePopa);
+                    if (!(proa > 0 && proa < 30 && popa > 0 && popa < 30)) {
+                        Toast.makeText(this, "Introduce los dos calados en metros", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    guardarReferencia(proa, popa, cabeceoMedio()[0]);
+                })
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    private void guardarReferencia(double proa, double popa, double cab) {
+        // Si ya había referencia y el asiento ha cambiado bastante, se puede deducir la eslora efectiva
+        if (pref.contains("cRef") && eslora() > 0) {
+            double dc = cab - pref.getFloat("cRef", 0);
+            double dAsiento = (popa - proa) - (pref.getFloat("cPopa0", 0) - pref.getFloat("cProa0", 0));
+            double le = Inclinacion.esloraEfectiva(dAsiento, dc);
+            if (Math.abs(dc) >= 0.15 && Math.abs(dAsiento) >= 0.08 && le > eslora() * 0.6 && le < eslora() * 1.5
+                    && Math.abs(le - eslora()) > eslora() * 0.03) {
+                new AlertDialog.Builder(this).setTitle("Ajustar eslora")
+                        .setMessage(String.format(Locale.getDefault(),
+                                "Desde la referencia anterior el asiento cambió %.2f m con %.2f° de cabeceo.\n\n"
+                                        + "Eso corresponde a una eslora efectiva de %.1f m (tienes %.1f m). Usarla corrige "
+                                        + "errores de medida y de alineación de la tablet.\n\n¿Ajustar?",
+                                dAsiento, dc, le, eslora()))
+                        .setPositiveButton("Ajustar", (d, w) -> {
+                            double prop = fPopa() / eslora();
+                            pref.edit().putFloat("eslora", (float) le).apply();
+                            if (pref.getFloat("fPopa", -1) > 0) pref.edit().putFloat("fPopa", (float) (le * prop)).apply();
+                            fijarReferencia(proa, popa, cab);
+                        })
+                        .setNegativeButton("No", (d, w) -> fijarReferencia(proa, popa, cab)).show();
+                return;
+            }
+        }
+        fijarReferencia(proa, popa, cab);
+    }
+
+    private void fijarReferencia(double proa, double popa, double cab) {
+        pref.edit().putFloat("cProa0", (float) proa).putFloat("cPopa0", (float) popa).putFloat("cRef", (float) cab)
+                .putLong("cRefT", System.currentTimeMillis()).putFloat("cargaT", 0).apply();
+        Toast.makeText(this, "Referencia guardada. La carga embarcada vuelve a 0.", Toast.LENGTH_LONG).show();
+    }
+
+    private void dialogoCarga() {
+        if (pref.getFloat("tpc", 0) <= 0) {
+            new AlertDialog.Builder(this).setMessage("Para calcular el hundimiento por la carga hace falta el TPC "
+                    + "(toneladas por centímetro de inmersión) del cuadernillo de estabilidad o de las curvas hidrostáticas. "
+                    + "Introdúcelo en «Datos del buque».\n\nSin TPC, vuelve a leer los calados de vez en cuando.")
+                    .setPositiveButton("Datos del buque", (d, w) -> dialogoBuque())
+                    .setNegativeButton("Cerrar", null).show();
+            return;
+        }
+        LinearLayout l = marco();
+        EditText e = campo(l, "Toneladas embarcadas desde la última lectura de calados (t)",
+                pref.getFloat("cargaT", 0), "0");
+        new AlertDialog.Builder(this).setTitle("Carga embarcada").setView(l)
+                .setPositiveButton("Guardar", (d, w) -> {
+                    double t = leer(e);
+                    if (t >= 0 && t < 100000) pref.edit().putFloat("cargaT", (float) t).apply();
+                })
+                .setNegativeButton("Cancelar", null).show();
     }
 
     // ================================================================ Cero y calibración
@@ -448,12 +772,12 @@ public class MainActivity extends Activity implements SensorEventListener {
             e.putFloat("ceroX", (float) Inclinacion.superficieX(s[0], s[1], s[2]));
             e.putFloat("ceroY", (float) Inclinacion.superficieY(s[0], s[1], s[2]));
         } else if (modo == 1) {
-            // Cero relativo al eje más cercano, para poder medir respecto a una referencia
             double a = Inclinacion.borde(s[0], s[1]);
             e.putFloat("ceroBorde", (float) Inclinacion.desvioEje(a));
         } else {
+            double c = Inclinacion.cabeceo(s[0], s[1], s[2]);
             e.putFloat("ceroEscora", (float) Inclinacion.escora(s[0], s[1]));
-            e.putFloat("ceroCabeceo", (float) Inclinacion.cabeceo(s[0], s[1], s[2]));
+            e.putFloat("ceroCabeceo", (float) (pref.getBoolean("invertir", false) ? -c : c));
             maxBabor = maxEstribor = 0;
             historial.clear();
         }
