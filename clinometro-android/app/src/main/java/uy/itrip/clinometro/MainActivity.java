@@ -36,7 +36,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-public class MainActivity extends Activity implements SensorEventListener {
+public class MainActivity extends Activity implements SensorEventListener, PanelPlano.Anfitrion {
+    private static final int PEDIR_PDF = 7;
+    private ScrollView svPanel, svPlano;
+    private PanelPlano panelPlano;
+    private boolean verPlano;
+    private LinearLayout.LayoutParams paramsPanel;
+    private long ultimoPlano;
     private static final String[] MODOS = {"Superficie", "Canto", "Escora", "Calados"};
     private static final String[] SUAVIZADO = {"Rápido", "Normal", "Estable"};
     private static final double[] ALFA = {0.35, 0.12, 0.035};
@@ -197,6 +203,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         boton("Leer calados (referencia)", M_CAL, v -> dialogoReferencia());
         boton("Datos del buque", M_CAL, v -> dialogoBuque());
         boton("Carga embarcada", M_CAL, v -> dialogoCarga());
+        boton("Plano de carga (PDF)", M_CAL, v -> mostrarPlano(true));
         btnAlarma = boton("", M_CAL, v -> {
             pref.edit().putBoolean("alarmaCal", !pref.getBoolean("alarmaCal", true)).apply();
             actualizarBotones();
@@ -247,9 +254,12 @@ public class MainActivity extends Activity implements SensorEventListener {
             }
         });
 
-        ScrollView sv = new ScrollView(this);
-        sv.addView(panel);
-        fila.addView(sv);
+        svPanel = new ScrollView(this);
+        svPanel.addView(panel);
+        fila.addView(svPanel);
+        panelPlano = new PanelPlano(this, this);
+        svPlano = new ScrollView(this);
+        svPlano.addView(panelPlano);
         raiz.addView(fila, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(raiz);
         orientar(getResources().getConfiguration());
@@ -296,10 +306,22 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
         pv.topMargin = dp(10);
         vista.setLayoutParams(pv);
+        paramsPanel = ps;
         sv.setLayoutParams(ps);
     }
 
+    /** Cambia el panel derecho entre los datos del clinómetro y el plano de carga. */
+    private void mostrarPlano(boolean ver) {
+        if (verPlano == ver) return;
+        verPlano = ver;
+        fila.removeViewAt(1);
+        ScrollView sv = ver ? svPlano : svPanel;
+        fila.addView(sv, paramsPanel);
+        if (ver) panelPlano.actualizar();
+    }
+
     private void cambiarModo(int m) {
+        if (m != 3 && verPlano) mostrarPlano(false);
         modo = m;
         pref.edit().putInt("modo", m).apply();
         vista.modo = m;
@@ -521,15 +543,8 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     // ================================================================ Calados
 
-    /** Eslora entre marcas de calado; 90 m por defecto (Incansable). */
-    private double eslora() { return pref.getFloat("eslora", 90f); }
 
-    private double fPopa() {
-        double f = pref.getFloat("fPopa", -1);
-        return f > 0 ? f : eslora() / 2;
-    }
 
-    private double maxPopa() { return pref.getFloat("maxPopa", 4.30f); }
 
     /**
      * TPC estimado del Incansable con sus características principales: Lpp 79,20 m × manga 18,00 m,
@@ -538,14 +553,98 @@ public class MainActivity extends Activity implements SensorEventListener {
      */
     private static final double TPC_ESTIMADO = 12.4;
 
-    private double tpc() { return pref.contains("tpc") ? pref.getFloat("tpc", 0) : TPC_ESTIMADO; }
 
     /** Calado medio máximo por francobordo: puntal 7,90 − francobordo 3,98 = 3,92 m (aprox.). */
-    private double maxMedio() { return pref.getFloat("maxMedio", 3.92f); }
+
+    /** Toneladas (con signo: + cargadas, − descargadas) desde la última lectura de calados. */
+    private double toneladasDesdeReferencia() {
+        return panelPlano != null && panelPlano.activo() ? panelPlano.pesoDesdeReferencia() : pref.getFloat("cargaT", 0);
+    }
 
     private double hundimiento() {
-        double tpc = tpc(), t = pref.getFloat("cargaT", 0);
+        double tpc = tpc(), t = toneladasDesdeReferencia();
         return tpc > 0 ? t / (tpc * 100) : 0;
+    }
+
+    // ---------------------------------------------------------------- Anfitrión del panel del plano
+
+    @Override public SharedPreferences pref() { return pref; }
+    @Override public double eslora() { return pref.getFloat("eslora", 90f); }
+    @Override public double fPopa() { double f = pref.getFloat("fPopa", -1); return f > 0 ? f : eslora() / 2; }
+    @Override public double tpc() { return pref.contains("tpc") ? pref.getFloat("tpc", 0) : TPC_ESTIMADO; }
+    @Override public double maxPopa() { return pref.getFloat("maxPopa", 4.30f); }
+    @Override public double maxMedio() { return pref.getFloat("maxMedio", 3.92f); }
+    @Override public double[] estimarAhora() { return estimar(); }
+    @Override public void cerrarPlano() { mostrarPlano(false); }
+
+    /** MCTC (t·m/cm): el guardado o uno aproximado con el TPC y la manga de 18 m. */
+    @Override public double mctc() {
+        return pref.contains("mctc") ? pref.getFloat("mctc", 0) : Inclinacion.mctcAproximado(tpc(), pref.getFloat("manga", 18f));
+    }
+
+    @Override public double cambioCabeceo() {
+        double[] m = cabeceoMedio();
+        return pref.contains("cRef") && !Double.isNaN(m[0]) ? m[0] - pref.getFloat("cRef", 0) : Double.NaN;
+    }
+
+    @Override public void abrirPdf() {
+        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        i.setType("application/pdf");
+        try {
+            startActivityForResult(i, PEDIR_PDF);
+        } catch (android.content.ActivityNotFoundException e) {
+            Toast.makeText(this, "No hay un gestor de archivos para elegir el PDF", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, android.content.Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != PEDIR_PDF || res != RESULT_OK || data == null || data.getData() == null) return;
+        android.net.Uri uri = data.getData();
+        String nombre = uri.getLastPathSegment() == null ? "plano.pdf" : uri.getLastPathSegment();
+        try (android.database.Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int k = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (k >= 0) nombre = c.getString(k);
+            }
+        } catch (Exception ignored) {
+        }
+        final String n = nombre;
+        Toast.makeText(this, "Leyendo el plano…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String error = null;
+            Plano p = null;
+            try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());
+                p = Plano.analizar(ExtractorPdf.leer(in), n);
+                PanelPlano.guardar(this, p);
+            } catch (Throwable e) {
+                error = e.getMessage() == null ? e.toString() : e.getMessage();
+            }
+            final Plano plano = p;
+            final String err = error;
+            runOnUiThread(() -> {
+                if (plano == null) {
+                    new AlertDialog.Builder(this).setTitle("No se pudo leer el plano")
+                            .setMessage(err + "\n\nLa app reconoce planos con columnas «BAY 1, BAY 3…» y, en cada "
+                                    + "contenedor, su número (ABCU1234567) con el tipo y el peso debajo.")
+                            .setPositiveButton("Entendido", null).show();
+                    return;
+                }
+                panelPlano.nuevoPlano(plano);
+                if (pref.contains("cRef")) {
+                    Toast.makeText(this, "Plano cargado. Marca lo ya hecho y vuelve a leer los calados.", Toast.LENGTH_LONG).show();
+                }
+                new AlertDialog.Builder(this).setTitle("Plano leído")
+                        .setMessage(String.format(Locale.getDefault(), "%d contenedores, %s%s.\n\nRevisa los pesos por bay "
+                                        + "comparándolos con el plano en papel.", plano.totalContenedores(),
+                                Plano.formato(plano.pesoTotal(new Plano.Filtro()) - plano.pesoSinId()),
+                                plano.pesoSinId() > 0 ? " y " + Plano.formato(plano.pesoSinId()) + " de pesos sin contenedor identificado" : ""))
+                        .setPositiveButton("Entendido", null).show();
+            });
+        }).start();
     }
 
     /** Calados estimados ahora, o null si falta la referencia, la eslora o el promedio. */
@@ -600,12 +699,25 @@ public class MainActivity extends Activity implements SensorEventListener {
                 c[3], sobreFrancobordo ? "⚠ SUPERA" : "", maxMedio(),
                 dc, dc > 0.02 ? "se apopa" : dc < -0.02 ? "se aproa" : "sin cambio", max, angMax));
         valor3.setTextColor(margen <= 0.10 || sobreFrancobordo ? ClinoView.ROJO : ClinoView.TEXTO2);
+        double[] fin = panelPlano.proyeccion();
+        if (fin != null) {
+            valor3.append(String.format(Locale.getDefault(), "\nAl terminar (plano): popa %.2f m · proa %.2f m · medio %.2f m%s",
+                    fin[1], fin[0], fin[3], fin[1] > max || fin[3] > maxMedio() ? "  ⚠" : ""));
+            if (fin[1] > max || fin[3] > maxMedio()) valor3.setTextColor(ClinoView.ROJO);
+        }
+        long ahoraP = SystemClock.uptimeMillis();
+        if (verPlano && ahoraP - ultimoPlano > 1000) {
+            ultimoPlano = ahoraP;
+            panelPlano.actualizar();
+        }
 
         StringBuilder sb = new StringBuilder();
         double h = hundimiento();
-        if (h > 0) {
-            sb.append(String.format(Locale.getDefault(), "Incluye hundimiento por carga: %.2f m (%.0f t, TPC %.1f t/cm%s).",
-                    h, pref.getFloat("cargaT", 0), tpc(), pref.contains("tpc") ? "" : " estimado"));
+        boolean conPlano = panelPlano.activo();
+        if (h != 0 || conPlano) {
+            sb.append(String.format(Locale.getDefault(), "Incluye hundimiento %s: %+.2f m (%+.0f t, TPC %.1f t/cm%s).",
+                    conPlano ? "según lo marcado en el plano" : "por carga", h, toneladasDesdeReferencia(), tpc(),
+                    pref.contains("tpc") ? "" : " estimado"));
         } else {
             sb.append(String.format(Locale.getDefault(), "Sin hundimiento: solo se calcula el cambio de asiento. Al cargar, "
                     + "el barco también se hunde entero (≈ 1 cm por cada %.0f t), así que el calado real de popa será algo "
@@ -719,8 +831,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         l.addView(t);
         EditText eProa = campo(l, "Calado de proa (m)", est != null ? est[0] : Double.NaN, "p. ej. 3.60");
         EditText ePopa = campo(l, "Calado de popa (m)", est != null ? est[1] : Double.NaN, "p. ej. 3.20");
-        EditText eTon = pref.contains("cRef") ? campo(l, "Toneladas cargadas desde la lectura anterior "
-                + "(opcional: con esto la app calcula el TPC del barco)", Double.NaN, "opcional") : null;
+        double tonPlano = panelPlano.activo() ? Math.abs(panelPlano.pesoDesdeReferencia()) : Double.NaN;
+        EditText eTon = pref.contains("cRef") ? campo(l, (panelPlano.activo() && panelPlano.signo() < 0
+                ? "Toneladas descargadas" : "Toneladas cargadas") + " desde la lectura anterior "
+                + "(opcional: con esto la app calcula el TPC del barco)", tonPlano > 0 ? tonPlano : Double.NaN, "opcional") : null;
         new AlertDialog.Builder(this).setTitle("Leer calados").setView(l)
                 .setPositiveButton("Guardar", (d, w) -> {
                     double proa = leer(eProa), popa = leer(ePopa);
@@ -729,6 +843,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                         return;
                     }
                     double ton = eTon == null ? Double.NaN : leer(eTon);
+                    if (panelPlano.activo() && panelPlano.signo() < 0) ton = -ton;
                     guardarReferencia(proa, popa, cabeceoMedio()[0], ton);
                 })
                 .setNegativeButton("Cancelar", null).show();
@@ -754,15 +869,15 @@ public class MainActivity extends Activity implements SensorEventListener {
                         "• El asiento cambió %.2f m con %.2f° de cabeceo: eslora efectiva %.1f m (tienes %.1f m). "
                                 + "Corrige errores de medida y de alineación de la tablet.\n\n", dAsiento, dc, le, eslora()));
             }
-            if (toneladas > 0) {
+            if (!Double.isNaN(toneladas) && toneladas != 0) {
                 // Hundimiento en el centro de flotación: cambio del calado medio menos el efecto del asiento
                 double t = Math.tan(Math.toRadians(dc));
                 double hund = ((proa + popa) - (proa0 + popa0)) / 2 - (fPopa() - eslora() / 2) * t;
-                if (hund >= 0.03) {
+                if (Math.abs(hund) >= 0.03 && Math.signum(hund) == Math.signum(toneladas)) {
                     nuevoTpc = toneladas / (hund * 100);
                     msg.append(String.format(Locale.getDefault(),
-                            "• Con %.0f t el barco se hundió %.1f cm: TPC ≈ %.1f t/cm. Con el TPC guardado, la app "
-                                    + "incluirá el hundimiento cuando indiques la carga embarcada.\n\n", toneladas, hund * 100, nuevoTpc));
+                            "• Con %.0f t el calado medio en el centro de flotación cambió %.1f cm: TPC ≈ %.1f t/cm.\n\n",
+                            Math.abs(toneladas), hund * 100, nuevoTpc));
                 } else {
                     Toast.makeText(this, "El calado medio apenas cambió: hace falta más carga para calcular el TPC",
                             Toast.LENGTH_LONG).show();
@@ -792,7 +907,9 @@ public class MainActivity extends Activity implements SensorEventListener {
     private void fijarReferencia(double proa, double popa, double cab) {
         pref.edit().putFloat("cProa0", (float) proa).putFloat("cPopa0", (float) popa).putFloat("cRef", (float) cab)
                 .putLong("cRefT", System.currentTimeMillis()).putFloat("cargaT", 0).apply();
-        Toast.makeText(this, "Referencia guardada. La carga embarcada vuelve a 0.", Toast.LENGTH_LONG).show();
+        panelPlano.marcarReferencia();
+        Toast.makeText(this, panelPlano.activo() ? "Referencia guardada con lo marcado en el plano hasta ahora."
+                : "Referencia guardada. La carga embarcada vuelve a 0.", Toast.LENGTH_LONG).show();
     }
 
     private void dialogoCarga() {

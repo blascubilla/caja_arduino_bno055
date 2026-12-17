@@ -117,6 +117,30 @@ final class Inclinacion {
         return Math.abs(t) < 1e-6 ? Double.NaN : dAsiento / t;
     }
 
+    /**
+     * Proyección de los calados al terminar la carga, partiendo de los calados estimados ahora
+     * y sumando el efecto de la carga que falta:
+     *  - hundimiento paralelo = peso / (TPC · 100)
+     *  - cambio de asiento (m, + por popa) = momento respecto a F / (MCTC · 100)
+     * El momento de cada peso es w · (F_popa − x), con x = distancia del peso a las marcas de popa
+     * (positivo si el peso está a popa de F, lo que apopa el barco).
+     *
+     * @return {calado proa, calado popa, asiento (+ por popa), calado medio}
+     */
+    static double[] proyectar(double proaAhora, double popaAhora, double eslora, double fPopa,
+                              double pesoResto, double momentoResto, double tpc, double mctc) {
+        double s = tpc > 0 ? pesoResto / (tpc * 100) : 0;
+        double dt = mctc > 0 ? momentoResto / (mctc * 100) : 0;
+        double popa = popaAhora + s + dt * fPopa / eslora;
+        double proa = proaAhora + s - dt * (eslora - fPopa) / eslora;
+        return new double[]{proa, popa, popa - proa, (proa + popa) / 2};
+    }
+
+    /** MCTC aproximado (t·m/cm) a partir del TPC y la manga: MCTC ≈ 7,8 · TPC² / B. */
+    static double mctcAproximado(double tpc, double manga) {
+        return manga > 0 ? 7.8 * tpc * tpc / manga : 0;
+    }
+
     static final String[] UNIDADES = {"°", "%", "mm/m"};
 
     /** Convierte un ángulo a la unidad elegida (0 grados, 1 porcentaje de pendiente, 2 mm por metro). */

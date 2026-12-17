@@ -36,6 +36,20 @@ Usa el sensor de gravedad (acelerómetro + giróscopo) o, si no lo hay, el acele
   - TPC estimado ≈ 79,2 × 18 × 0,85 × 1,025 / 100 ≈ **12,4 t/cm** (coeficiente de flotación supuesto 0,85).
   - Calado medio máximo por francobordo ≈ 7,90 − 3,98 = **3,92 m** (aprox.; verificar con el certificado).
 
+- **Plano de carga (PDF)**, dentro de Calados: lee planos de estiba con columnas «BAY 1 … BAY 21»
+  (contenedor, tipo, peso y puertos de carga/descarga), suma los pesos por bay y proyecta los calados al terminar.
+  - Los 40' se cuentan en la bay intermedia (p. ej. BAY 14); los pesos sueltos sin contenedor se pueden incluir o no.
+  - Filtro por puerto de descarga y modo **carga** o **descarga**.
+  - Se marca por bay cuántos contenedores van hechos. Lo hecho lo mide el clinómetro; solo lo que falta se calcula:
+
+    ```
+    hundimiento = Σw / (TPC · 100)
+    Δasiento    = Σ w · (F_popa − x) / (MCTC · 100)     (x = distancia de la bay a las marcas de popa)
+    ```
+  - Posición de bays: BAY 21 (la de más a popa) a 14 m de las marcas de popa y 6,5 m entre bays por defecto
+    (ajustable). MCTC estimado ≈ 7,8 · TPC² / manga ≈ 67 t·m/cm, calibrable con el asiento medido.
+  - El análisis del PDF (`Plano.java`) no depende de Android y se puede probar con PDFBox de escritorio.
+
 ## Funciones
 
 - Unidades: grados, % de pendiente y mm/m.
