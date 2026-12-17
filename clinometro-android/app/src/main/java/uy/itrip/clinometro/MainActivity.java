@@ -521,7 +521,8 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     // ================================================================ Calados
 
-    private double eslora() { return pref.getFloat("eslora", 0); }
+    /** Eslora entre marcas de calado; 90 m por defecto (Incansable). */
+    private double eslora() { return pref.getFloat("eslora", 90f); }
 
     private double fPopa() {
         double f = pref.getFloat("fPopa", -1);
@@ -591,8 +592,9 @@ public class MainActivity extends Activity implements SensorEventListener {
             sb.append(String.format(Locale.getDefault(), "Incluye hundimiento por carga: %.2f m (%.0f t, TPC %.1f t/cm).",
                     h, pref.getFloat("cargaT", 0), pref.getFloat("tpc", 0)));
         } else {
-            sb.append("Sin hundimiento: solo se calcula el cambio de asiento. Al cargar el barco también se hunde; "
-                    + "indica la carga embarcada (con el TPC) o vuelve a leer los calados de vez en cuando.");
+            sb.append("Sin hundimiento: solo se calcula el cambio de asiento. Al cargar, el barco también se hunde entero, "
+                    + "así que el calado real de popa será algo MAYOR. Vuelve a leer los calados de vez en cuando "
+                    + "(y escribe las toneladas cargadas: la app calculará el TPC).");
         }
         sb.append(String.format(Locale.getDefault(), "\nLectura: media de %.0f s, ±%.2f° %s",
                 m[2], m[1], m[1] < 0.05 ? "(estable)" : m[1] < 0.2 ? "(algo de movimiento)" : "(mucho movimiento, poco fiable)"));
@@ -623,11 +625,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         return "Cómo usarlo:\n"
                 + "1. Fija la tablet vertical (de canto, en horizontal) sobre la consola, en la línea de crujía, con la "
                 + "pantalla mirando a popa y bien perpendicular a crujía. Que no se mueva durante la carga.\n"
-                + "2. «Datos del buque»: eslora entre marcas de calado, calado máximo de popa y, si lo tienes, el TPC "
-                + "y la posición del centro de flotación.\n"
+                + "2. «Datos del buque»: revisa la eslora entre marcas (90 m) y el calado máximo de popa (4,30 m).\n"
                 + "3. Lee los calados reales en las marcas y pulsa «Leer calados».\n"
                 + "4. Mientras se carga, la app calcula cuánto se apopa y estima los calados. "
-                + "Vuelve a leer los calados de vez en cuando para corregir.";
+                + "Vuelve a leer los calados de vez en cuando para corregir; si escribes las toneladas cargadas entre "
+                + "dos lecturas, la app calcula el TPC del barco.";
     }
 
     private EditText campo(LinearLayout padre, String etiqueta, double valor, String pista) {
@@ -660,7 +662,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private void dialogoBuque() {
         LinearLayout l = marco();
-        EditText eL = campo(l, "Eslora entre marcas de calado de proa y popa (m)", eslora() > 0 ? eslora() : Double.NaN, "p. ej. 60");
+        EditText eL = campo(l, "Eslora entre marcas de calado de proa y popa (m)", eslora() > 0 ? eslora() : Double.NaN, "90");
         double f = pref.getFloat("fPopa", -1);
         EditText eF = campo(l, "Centro de flotación (F): distancia desde las marcas de popa (m). Vacío = en el medio",
                 f > 0 ? f : Double.NaN, "opcional, del cuadernillo de estabilidad");
@@ -697,6 +699,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         l.addView(t);
         EditText eProa = campo(l, "Calado de proa (m)", est != null ? est[0] : Double.NaN, "p. ej. 3.60");
         EditText ePopa = campo(l, "Calado de popa (m)", est != null ? est[1] : Double.NaN, "p. ej. 3.20");
+        EditText eTon = pref.contains("cRef") ? campo(l, "Toneladas cargadas desde la lectura anterior "
+                + "(opcional: con esto la app calcula el TPC del barco)", Double.NaN, "opcional") : null;
         new AlertDialog.Builder(this).setTitle("Leer calados").setView(l)
                 .setPositiveButton("Guardar", (d, w) -> {
                     double proa = leer(eProa), popa = leer(ePopa);
@@ -704,36 +708,65 @@ public class MainActivity extends Activity implements SensorEventListener {
                         Toast.makeText(this, "Introduce los dos calados en metros", Toast.LENGTH_LONG).show();
                         return;
                     }
-                    guardarReferencia(proa, popa, cabeceoMedio()[0]);
+                    double ton = eTon == null ? Double.NaN : leer(eTon);
+                    guardarReferencia(proa, popa, cabeceoMedio()[0], ton);
                 })
                 .setNegativeButton("Cancelar", null).show();
     }
 
-    private void guardarReferencia(double proa, double popa, double cab) {
-        // Si ya había referencia y el asiento ha cambiado bastante, se puede deducir la eslora efectiva
+    /**
+     * Guarda una lectura real de calados como nueva referencia. Si ya había una anterior, compara:
+     *  - el cambio de asiento con el cambio de cabeceo → eslora efectiva (corrige medida y alineación);
+     *  - el hundimiento con las toneladas cargadas → TPC del barco.
+     */
+    private void guardarReferencia(double proa, double popa, double cab, double toneladas) {
+        StringBuilder msg = new StringBuilder();
+        double nuevaEslora = Double.NaN, nuevoTpc = Double.NaN;
         if (pref.contains("cRef") && eslora() > 0) {
+            double proa0 = pref.getFloat("cProa0", 0), popa0 = pref.getFloat("cPopa0", 0);
             double dc = cab - pref.getFloat("cRef", 0);
-            double dAsiento = (popa - proa) - (pref.getFloat("cPopa0", 0) - pref.getFloat("cProa0", 0));
+            double dAsiento = (popa - proa) - (popa0 - proa0);
             double le = Inclinacion.esloraEfectiva(dAsiento, dc);
             if (Math.abs(dc) >= 0.15 && Math.abs(dAsiento) >= 0.08 && le > eslora() * 0.6 && le < eslora() * 1.5
                     && Math.abs(le - eslora()) > eslora() * 0.03) {
-                new AlertDialog.Builder(this).setTitle("Ajustar eslora")
-                        .setMessage(String.format(Locale.getDefault(),
-                                "Desde la referencia anterior el asiento cambió %.2f m con %.2f° de cabeceo.\n\n"
-                                        + "Eso corresponde a una eslora efectiva de %.1f m (tienes %.1f m). Usarla corrige "
-                                        + "errores de medida y de alineación de la tablet.\n\n¿Ajustar?",
-                                dAsiento, dc, le, eslora()))
-                        .setPositiveButton("Ajustar", (d, w) -> {
-                            double prop = fPopa() / eslora();
-                            pref.edit().putFloat("eslora", (float) le).apply();
-                            if (pref.getFloat("fPopa", -1) > 0) pref.edit().putFloat("fPopa", (float) (le * prop)).apply();
-                            fijarReferencia(proa, popa, cab);
-                        })
-                        .setNegativeButton("No", (d, w) -> fijarReferencia(proa, popa, cab)).show();
-                return;
+                nuevaEslora = le;
+                msg.append(String.format(Locale.getDefault(),
+                        "• El asiento cambió %.2f m con %.2f° de cabeceo: eslora efectiva %.1f m (tienes %.1f m). "
+                                + "Corrige errores de medida y de alineación de la tablet.\n\n", dAsiento, dc, le, eslora()));
+            }
+            if (toneladas > 0) {
+                // Hundimiento en el centro de flotación: cambio del calado medio menos el efecto del asiento
+                double t = Math.tan(Math.toRadians(dc));
+                double hund = ((proa + popa) - (proa0 + popa0)) / 2 - (fPopa() - eslora() / 2) * t;
+                if (hund >= 0.03) {
+                    nuevoTpc = toneladas / (hund * 100);
+                    msg.append(String.format(Locale.getDefault(),
+                            "• Con %.0f t el barco se hundió %.1f cm: TPC ≈ %.1f t/cm. Con el TPC guardado, la app "
+                                    + "incluirá el hundimiento cuando indiques la carga embarcada.\n\n", toneladas, hund * 100, nuevoTpc));
+                } else {
+                    Toast.makeText(this, "El calado medio apenas cambió: hace falta más carga para calcular el TPC",
+                            Toast.LENGTH_LONG).show();
+                }
             }
         }
-        fijarReferencia(proa, popa, cab);
+        if (msg.length() == 0) {
+            fijarReferencia(proa, popa, cab);
+            return;
+        }
+        final double le = nuevaEslora, tpc = nuevoTpc;
+        new AlertDialog.Builder(this).setTitle("Ajustes deducidos de la lectura")
+                .setMessage(msg.append("¿Aplicar?").toString())
+                .setPositiveButton("Aplicar", (d, w) -> {
+                    SharedPreferences.Editor e = pref.edit();
+                    if (!Double.isNaN(le)) {
+                        if (pref.getFloat("fPopa", -1) > 0) e.putFloat("fPopa", (float) (le * fPopa() / eslora()));
+                        e.putFloat("eslora", (float) le);
+                    }
+                    if (!Double.isNaN(tpc)) e.putFloat("tpc", (float) tpc);
+                    e.apply();
+                    fijarReferencia(proa, popa, cab);
+                })
+                .setNegativeButton("No", (d, w) -> fijarReferencia(proa, popa, cab)).show();
     }
 
     private void fijarReferencia(double proa, double popa, double cab) {
@@ -745,8 +778,9 @@ public class MainActivity extends Activity implements SensorEventListener {
     private void dialogoCarga() {
         if (pref.getFloat("tpc", 0) <= 0) {
             new AlertDialog.Builder(this).setMessage("Para calcular el hundimiento por la carga hace falta el TPC "
-                    + "(toneladas por centímetro de inmersión) del cuadernillo de estabilidad o de las curvas hidrostáticas. "
-                    + "Introdúcelo en «Datos del buque».\n\nSin TPC, vuelve a leer los calados de vez en cuando.")
+                    + "(toneladas por centímetro de inmersión).\n\nSi no lo tienes, la app lo calcula sola: cuando vuelvas "
+                    + "a pulsar «Leer calados» tras cargar un buen lote (por ejemplo 100 t o más), escribe las toneladas "
+                    + "cargadas desde la lectura anterior. Mientras tanto, vuelve a leer los calados de vez en cuando.")
                     .setPositiveButton("Datos del buque", (d, w) -> dialogoBuque())
                     .setNegativeButton("Cerrar", null).show();
             return;

@@ -27,7 +27,9 @@ Usa el sensor de gravedad (acelerómetro + giróscopo) o, si no lo hay, el acele
   reales, puede ajustar la eslora efectiva para corregir errores de medida y de alineación.
 
   El inclinómetro solo mide el **asiento**; el hundimiento paralelo por la carga hay que darlo con el TPC
-  o actualizando los calados reales de vez en cuando.
+  o actualizando los calados reales de vez en cuando. La eslora entre marcas viene en 90 m (Incansable).
+  Si no se conoce el TPC, se calcula al volver a leer calados indicando las toneladas cargadas entre
+  lecturas: TPC = toneladas / (hundimiento en el centro de flotación en cm).
 
 ## Funciones
 
