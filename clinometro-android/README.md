@@ -14,7 +14,8 @@ Usa el sensor de gravedad (acelerómetro + giróscopo) o, si no lo hay, el acele
 
 - **Calados:** estimación de calados durante la carga en **cuatro marcas**, con su posición medida desde el
   espejo de popa (por defecto, Incansable): **rampa** a 4 m (opcional: solo tiene marcas desde 4,00 m),
-  **popa** a 10 m, **medio** a 46,04 m (mitad de la eslora total de 92,07 m) y **proa/bulbo** a 89 m.
+  **popa** a 10 m, **medio** a 46,04 m (mitad de la eslora total de 92,07 m) y **proa/bulbo** a 90,57 m
+  (las marcas del bulbo están a 1,5 m de la proa). Distancia entre marcas de proa y popa: 80,57 m.
   La tablet va de canto sobre la consola, en la línea de crujía, con la pantalla mirando a popa. Se leen los
   calados reales (referencia) y, con el cambio de cabeceo promediado, cada marca se mueve girando sobre el
   centro de flotación F (por defecto a mitad entre las marcas de proa y popa):

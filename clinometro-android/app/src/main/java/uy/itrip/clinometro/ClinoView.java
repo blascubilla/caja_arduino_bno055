@@ -32,7 +32,7 @@ class ClinoView extends View {
     // calados (m)
     /** Calados {proa, popa, asiento, medio, rampa, flecha} o null; marcas {proa, medio, popa, rampa} desde el espejo. */
     double[] calados;
-    double[] posiciones = {89, 46.04, 10, 4};
+    double[] posiciones = {90.57, 46.04, 10, 4};
     double maxPopa = 4.30, esloraTotal = 92.07;
     String etiquetaX = "", etiquetaY = "";
 

@@ -86,6 +86,10 @@ public class MainActivity extends Activity implements SensorEventListener, Panel
         super.onCreate(b);
         pref = getSharedPreferences("clino", MODE_PRIVATE);
         modo = Math.min(pref.getInt("modo", 0), MODOS.length - 1);
+        // La versión 1.5 suponía las marcas de proa a 89 m del espejo; las reales están a 90,57 m
+        if (Math.abs(pref.getFloat("xProa", 0) - 89f) < 0.001f) {
+            pref.edit().putFloat("xProa", 90.57f).remove("esloraEf").apply();
+        }
         unidad = pref.getInt("unidad", 0);
         suave = pref.getInt("suave", 1);
         sm = getSystemService(SensorManager.class);
@@ -571,7 +575,8 @@ public class MainActivity extends Activity implements SensorEventListener, Panel
     @Override public SharedPreferences pref() { return pref; }
     // Posición de las marcas de calado desde el espejo de popa (Incansable: eslora total 92,07 m)
     private static final String[] CLAVE_X = {"xProa", "xMedio", "xPopa", "xRampa"};
-    private static final float[] X_DEFECTO = {89f, 46.04f, 10f, 4f};
+    // Proa: marcas en el bulbo a 1,5 m de la proa → 92,07 − 1,5 = 90,57 m del espejo
+    private static final float[] X_DEFECTO = {90.57f, 46.04f, 10f, 4f};
     private static final String[] NOMBRE_MARCA = {"Proa (bulbo)", "Medio", "Popa", "Rampa"};
 
     /** Posiciones {proa, medio, popa, rampa} desde el espejo de popa (m). */
@@ -812,7 +817,7 @@ public class MainActivity extends Activity implements SensorEventListener, Panel
                 + "1. Fija la tablet vertical (de canto, en horizontal) sobre la consola, en la línea de crujía, con la "
                 + "pantalla mirando a popa y bien perpendicular a crujía. Que no se mueva durante la carga.\n"
                 + "2. «Datos del buque»: revisa la posición de las marcas desde el espejo de popa (rampa 4 m, popa 10 m, "
-                + "medio 46 m, proa/bulbo 89 m), el calado máximo de popa (4,30 m), el TPC y el francobordo.\n"
+                + "medio 46 m, proa/bulbo 90,57 m), el calado máximo de popa (4,30 m), el TPC y el francobordo.\n"
                 + "3. Lee los calados reales en las cuatro marcas y pulsa «Leer calados». La rampa puede quedar en "
                 + "blanco mientras no llegue a 4 m.\n"
                 + "4. Mientras se carga, la app calcula cuánto se apopa y estima los cuatro calados. "
