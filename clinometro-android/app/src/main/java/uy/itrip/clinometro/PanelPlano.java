@@ -35,7 +35,10 @@ class PanelPlano extends LinearLayout {
     interface Anfitrion {
         SharedPreferences pref();
         double eslora();
-        double fPopa();
+        /** Centro de flotación desde el espejo de popa (m). */
+        double xF();
+        /** Marcas de calado {proa, medio, popa, rampa} desde el espejo de popa (m). */
+        double[] posiciones();
         double tpc();
         double mctc();
         double maxPopa();
@@ -116,10 +119,14 @@ class PanelPlano extends LinearLayout {
         return pref.getInt("planOperacion", 0) == 0 ? 1 : -1;
     }
 
-    /** Distancia de la bay a las marcas de calado de popa (m). La BAY 21 es la de más a popa. */
+    /** Distancia de la bay al espejo de popa (m). La BAY 21 es la de más a popa. */
     double posicion(int bay) {
-        double b21 = pref.getFloat("bay21", 14f), paso = pref.getFloat("pasoBay", 6.5f);
-        return b21 + (21 - bay) / 2.0 * paso;
+        return bay21() + (21 - bay) / 2.0 * pref.getFloat("pasoBay", 6.5f);
+    }
+
+    /** Centro de la BAY 21 desde el espejo de popa (por defecto 24 m: 14 m a proa de las marcas de popa). */
+    private double bay21() {
+        return pref.getFloat("bay21e", 24f);
     }
 
     int hechos(int bay) {
@@ -149,7 +156,7 @@ class PanelPlano extends LinearLayout {
 
     /** Momento respecto al centro de flotación de lo ya hecho (t·m, + apopa), sin signo de operación. */
     double momentoHecho() {
-        double m = 0, xf = a.fPopa();
+        double m = 0, xf = a.xF();
         Plano.Filtro f = filtro();
         for (int b : plano.bays(f)) m += hechoBay(b, f) * (xf - posicion(b));
         return m;
@@ -167,7 +174,7 @@ class PanelPlano extends LinearLayout {
     }
 
     double momentoTotal() {
-        double m = 0, xf = a.fPopa();
+        double m = 0, xf = a.xF();
         Plano.Filtro f = filtro();
         for (int b : plano.bays(f)) m += Plano.suma(plano.de(b, f)) * (xf - posicion(b));
         return m;
@@ -189,14 +196,15 @@ class PanelPlano extends LinearLayout {
         if (ahora == null || !activo()) return null;
         int s = signo();
         double wr = s * (pesoTotal() - pesoHecho()), mr = s * (momentoTotal() - momentoHecho());
-        return Inclinacion.proyectar(ahora[0], ahora[1], a.eslora(), a.fPopa(), wr, mr, a.tpc(), a.mctc());
+        return Inclinacion.proyectar(ahora, a.posiciones(), a.xF(), a.eslora(), wr, mr, a.tpc(), a.mctc());
     }
 
     /** Efecto en el calado de popa de 100 t en una bay (cm). */
     double efectoPopa100(int bay) {
-        double xf = a.fPopa(), l = a.eslora();
-        double[] r = Inclinacion.proyectar(0, 0, l, xf, 100, 100 * (xf - posicion(bay)), a.tpc(), a.mctc());
-        return r[1] * 100;
+        double xf = a.xF();
+        double[] r = Inclinacion.proyectar(new double[6], a.posiciones(), xf, a.eslora(), 100,
+                100 * (xf - posicion(bay)), a.tpc(), a.mctc());
+        return r[Inclinacion.R_POPA] * 100;
     }
 
     // ================================================================ Interfaz
@@ -362,7 +370,7 @@ class PanelPlano extends LinearLayout {
             t.addView(texto(String.format(Locale.getDefault(), "BAY %d%s · %s", b, b % 2 == 0 ? " (40')" : "",
                     Plano.formato(Plano.suma(l))), 17, ClinoView.TEXTO, true));
             t.addView(texto(String.format(Locale.getDefault(),
-                    "%d unidades · a %.1f m de las marcas de popa · 100 t aquí: popa %+.0f cm",
+                    "%d unidades · a %.1f m del espejo de popa · 100 t aquí: popa %+.0f cm",
                     n, posicion(b), ef), 13, ef > 0 ? 0xFFF2C14E : ClinoView.TEXTO2, false));
             TextView cont = texto(String.format(Locale.getDefault(), "%s: %d de %d", carga ? "Cargados" : "Descargados", k, n),
                     15, k == n ? ClinoView.VERDE : ClinoView.TEXTO, true);
@@ -426,8 +434,9 @@ class PanelPlano extends LinearLayout {
         } else {
             double margen = a.maxPopa() - fin[1];
             boolean medio = fin[3] > a.maxMedio();
-            txtProyeccion.setText(String.format(Locale.getDefault(), "Popa %.2f m · proa %.2f m\nMedio %.2f m · asiento %.2f m %s",
-                    fin[1], fin[0], fin[3], Math.abs(fin[2]), fin[2] >= 0 ? "por popa" : "por proa"));
+            txtProyeccion.setText(String.format(Locale.getDefault(), "Popa %.2f m · rampa %s\nMedio %.2f m · proa %.2f m\n"
+                            + "Asiento %.2f m %s", fin[1], fin[4] < 4 ? "< 4,00" : String.format(Locale.getDefault(), "%.2f m", fin[4]),
+                    fin[3], fin[0], Math.abs(fin[2]), fin[2] >= 0 ? "por popa" : "por proa"));
             txtProyeccion.setTextColor(margen < 0 || medio ? ClinoView.ROJO : margen < 0.10 ? ClinoView.AMBAR : ClinoView.VERDE);
             n.append(margen < 0 ? String.format(Locale.getDefault(), "⚠ La popa superaría %.2f m en %.2f m.", a.maxPopa(), -margen)
                     : String.format(Locale.getDefault(), "Margen de popa hasta %.2f m: %.2f m.", a.maxPopa(), margen));
@@ -435,10 +444,10 @@ class PanelPlano extends LinearLayout {
                     a.maxMedio()));
         }
         n.append(String.format(Locale.getDefault(), "\n\nSupuestos: TPC %.1f t/cm%s, MCTC %.0f t·m/cm%s, eslora entre marcas %.1f m, "
-                        + "F a %.1f m de popa, BAY 21 a %.1f m de las marcas de popa y %.1f m entre bays. "
+                        + "F a %.1f m del espejo, BAY 21 a %.1f m del espejo y %.1f m entre bays. "
                         + "Lo ya %s se mide con el clinómetro; solo lo que falta se calcula con estos datos.",
                 a.tpc(), pref.contains("tpc") ? "" : " (estimado)", a.mctc(), pref.contains("mctc") ? "" : " (estimado)",
-                a.eslora(), a.fPopa(), pref.getFloat("bay21", 14f), pref.getFloat("pasoBay", 6.5f),
+                a.eslora(), a.xF(), bay21(), pref.getFloat("pasoBay", 6.5f),
                 carga ? "cargado" : "descargado"));
         txtNotas.setText(n);
     }
@@ -471,8 +480,7 @@ class PanelPlano extends LinearLayout {
         l.setPadding(dp(22), dp(4), dp(22), 0);
         l.addView(texto("La posición de cada bay decide si apopa o aproa. Mídela en el plano de disposición general "
                 + "(cuadernas × 615 mm) o con cinta en cubierta.", 13, 0xFFB0BEC5, false));
-        EditText e21 = campo(l, "Centro de la BAY 21 (la de más a popa): distancia a las marcas de calado de popa (m)",
-                pref.getFloat("bay21", 14f));
+        EditText e21 = campo(l, "Centro de la BAY 21 (la de más a popa): distancia al espejo de popa (m)", bay21());
         EditText ePaso = campo(l, "Distancia entre bays consecutivas (BAY 19 → BAY 21) (m)", pref.getFloat("pasoBay", 6.5f));
         EditText eMctc = campo(l, "MCTC: momento para variar el asiento 1 cm (t·m/cm). Vacío = estimado", 
                 pref.contains("mctc") ? pref.getFloat("mctc", 0) : Double.NaN);
@@ -482,7 +490,7 @@ class PanelPlano extends LinearLayout {
                 .setPositiveButton("Guardar", (dd, w) -> {
                     SharedPreferences.Editor e = pref.edit();
                     double v21 = leer(e21), vp = leer(ePaso), vm = leer(eMctc);
-                    if (v21 > -20 && v21 < 200) e.putFloat("bay21", (float) v21);
+                    if (v21 > 0 && v21 < 200) e.putFloat("bay21e", (float) v21);
                     if (vp > 2 && vp < 20) e.putFloat("pasoBay", (float) vp);
                     if (vm > 5 && vm < 2000) e.putFloat("mctc", (float) vm); else if (Double.isNaN(vm)) e.remove("mctc");
                     e.apply();

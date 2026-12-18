@@ -81,30 +81,76 @@ final class Inclinacion {
         return grados(Math.atan2(sz, Math.hypot(sx, sy)));
     }
 
-    /**
-     * Calados estimados a partir del cambio de cabeceo desde la referencia.
-     * El barco gira alrededor del centro de flotación (F): lo que está a popa de F se hunde
-     * y lo que está a proa sube, y a todo se le suma el hundimiento paralelo (carga embarcada / TPC).
-     *
-     * @param proa0     calado de proa leído en la referencia (m)
-     * @param popa0     calado de popa leído en la referencia (m)
-     * @param eslora    distancia entre las marcas de calado de proa y popa (m)
-     * @param fPopa     distancia del centro de flotación a las marcas de popa (m)
-     * @param dCabeceo  cambio de cabeceo desde la referencia (grados, positivo = se apopa)
-     * @param hundim    hundimiento paralelo estimado (m)
-     * @return {calado proa, calado popa, asiento (positivo = por popa), calado medio}
-     */
-    static double[] calados(double proa0, double popa0, double eslora, double fPopa, double dCabeceo, double hundim) {
-        double t = Math.tan(Math.toRadians(dCabeceo));
-        double popa = popa0 + hundim + fPopa * t;
-        double proa = proa0 + hundim - (eslora - fPopa) * t;
-        return new double[]{proa, popa, popa - proa, (proa + popa) / 2};
+    // ------------------------------------------------------------------ Calados en las cuatro marcas
+
+    /** Índices de las marcas de calado (posiciones medidas desde el espejo de popa). */
+    static final int PROA = 0, MEDIO = 1, POPA = 2, RAMPA = 3;
+    /** Índices del resultado de {@link #calados}. */
+    static final int R_PROA = 0, R_POPA = 1, R_ASIENTO = 2, R_MEDIO = 3, R_RAMPA = 4, R_FLECHA = 5;
+
+    /** Interpolación (o extrapolación) lineal entre dos puntos (x1, y1) y (x2, y2). */
+    static double lineal(double x1, double y1, double x2, double y2, double x) {
+        return Math.abs(x2 - x1) < 1e-9 ? y1 : y1 + (y2 - y1) * (x - x1) / (x2 - x1);
     }
 
-    /** Cambio de cabeceo (grados) con el que la popa llegaría a un calado dado, con el hundimiento actual. */
-    static double cabeceoParaPopa(double popaObjetivo, double popa0, double fPopa, double hundim) {
-        if (fPopa <= 0) return Double.NaN;
-        return grados(Math.atan((popaObjetivo - popa0 - hundim) / fPopa));
+    /**
+     * Completa las lecturas que faltan: el medio, con la recta entre proa y popa; la rampa, prolongando
+     * hacia popa el tramo popa–medio (el más cercano), o la recta proa–popa si tampoco hay medio.
+     */
+    static double[] completar(double[] d, double[] x) {
+        double[] r = d.clone();
+        if (Double.isNaN(r[MEDIO])) r[MEDIO] = lineal(x[POPA], d[POPA], x[PROA], d[PROA], x[MEDIO]);
+        if (Double.isNaN(r[RAMPA])) {
+            r[RAMPA] = Double.isNaN(d[MEDIO]) ? lineal(x[POPA], d[POPA], x[PROA], d[PROA], x[RAMPA])
+                    : lineal(x[POPA], d[POPA], x[MEDIO], d[MEDIO], x[RAMPA]);
+        }
+        return r;
+    }
+
+    /** Calado en cualquier punto x (desde el espejo), por tramos rectos popa–medio–proa. */
+    static double caladoEn(double[] d, double[] x, double xq) {
+        double[] c = completar(d, x);
+        return xq <= x[MEDIO] ? lineal(x[POPA], c[POPA], x[MEDIO], c[MEDIO], xq)
+                : lineal(x[MEDIO], c[MEDIO], x[PROA], c[PROA], xq);
+    }
+
+    /**
+     * Calados estimados en las cuatro marcas a partir de los leídos en la referencia y del cambio de
+     * cabeceo. El barco gira alrededor del centro de flotación F: cada marca baja (xF − x)·tan(Δθ)
+     * (las de popa de F bajan al apoparse, las de proa suben) y todas bajan el hundimiento paralelo.
+     * La flecha del casco (diferencia del medio con la recta proa–popa) se mantiene.
+     *
+     * @param d0       calados leídos {proa, medio, popa, rampa}; medio y rampa pueden ser NaN
+     * @param x        posiciones de esas marcas desde el espejo de popa (m)
+     * @param xF       centro de flotación desde el espejo (m)
+     * @param dCabeceo cambio de cabeceo desde la referencia (grados, + = se apopa)
+     * @param hundim   hundimiento paralelo (m)
+     * @return {proa, popa, asiento (+ por popa), medio, rampa, flecha (+ arrufo / − quebranto)}
+     */
+    static double[] calados(double[] d0, double[] x, double xF, double dCabeceo, double hundim) {
+        return girar(completar(d0, x), x, xF, Math.tan(Math.toRadians(dCabeceo)), hundim,
+                flecha(d0, x));
+    }
+
+    /** Flecha del casco: medio leído menos la recta proa–popa en ese punto (+ arrufo, − quebranto). */
+    static double flecha(double[] d0, double[] x) {
+        if (Double.isNaN(d0[MEDIO])) return 0;
+        return d0[MEDIO] - lineal(x[POPA], d0[POPA], x[PROA], d0[PROA], x[MEDIO]);
+    }
+
+    private static double[] girar(double[] c, double[] x, double xF, double t, double s, double flecha) {
+        double proa = c[PROA] + s + (xF - x[PROA]) * t;
+        double popa = c[POPA] + s + (xF - x[POPA]) * t;
+        double medio = c[MEDIO] + s + (xF - x[MEDIO]) * t;
+        double rampa = c[RAMPA] + s + (xF - x[RAMPA]) * t;
+        return new double[]{proa, popa, popa - proa, medio, rampa, flecha};
+    }
+
+    /** Cambio de cabeceo (grados) con el que la marca en x llegaría a un calado objetivo. */
+    static double cabeceoPara(double objetivo, double base, double x, double xF, double hundim) {
+        double brazo = xF - x;
+        if (Math.abs(brazo) < 0.5) return Double.NaN;
+        return grados(Math.atan((objetivo - base - hundim) / brazo));
     }
 
     /**
@@ -118,22 +164,21 @@ final class Inclinacion {
     }
 
     /**
-     * Proyección de los calados al terminar la carga, partiendo de los calados estimados ahora
-     * y sumando el efecto de la carga que falta:
+     * Proyección de los calados al terminar, partiendo de los estimados ahora y sumando el efecto
+     * de la carga que falta:
      *  - hundimiento paralelo = peso / (TPC · 100)
-     *  - cambio de asiento (m, + por popa) = momento respecto a F / (MCTC · 100)
-     * El momento de cada peso es w · (F_popa − x), con x = distancia del peso a las marcas de popa
-     * (positivo si el peso está a popa de F, lo que apopa el barco).
+     *  - cambio de asiento entre marcas (m, + por popa) = momento respecto a F / (MCTC · 100)
+     * El momento de cada peso es w · (xF − x), con x desde el espejo (+ si está a popa de F: apopa).
      *
-     * @return {calado proa, calado popa, asiento (+ por popa), calado medio}
+     * @param ahora resultado de {@link #calados} (proa, popa, asiento, medio, rampa, flecha)
+     * @return el mismo formato al terminar
      */
-    static double[] proyectar(double proaAhora, double popaAhora, double eslora, double fPopa,
+    static double[] proyectar(double[] ahora, double[] x, double xF, double eslora,
                               double pesoResto, double momentoResto, double tpc, double mctc) {
         double s = tpc > 0 ? pesoResto / (tpc * 100) : 0;
         double dt = mctc > 0 ? momentoResto / (mctc * 100) : 0;
-        double popa = popaAhora + s + dt * fPopa / eslora;
-        double proa = proaAhora + s - dt * (eslora - fPopa) / eslora;
-        return new double[]{proa, popa, popa - proa, (proa + popa) / 2};
+        double[] c = {ahora[R_PROA], ahora[R_MEDIO], ahora[R_POPA], ahora[R_RAMPA]};
+        return girar(c, x, xF, eslora > 0 ? dt / eslora : 0, s, ahora[R_FLECHA]);
     }
 
     /** MCTC aproximado (t·m/cm) a partir del TPC y la manga: MCTC ≈ 7,8 · TPC² / B. */

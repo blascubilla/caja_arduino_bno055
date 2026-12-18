@@ -30,7 +30,10 @@ class ClinoView extends View {
     double escora, maxBabor, maxEstribor, media; // escora (estribor positivo)
     boolean nivelado, fijado;
     // calados (m)
-    double caladoProa = Double.NaN, caladoPopa = Double.NaN, maxPopa = 4.30;
+    /** Calados {proa, popa, asiento, medio, rampa, flecha} o null; marcas {proa, medio, popa, rampa} desde el espejo. */
+    double[] calados;
+    double[] posiciones = {89, 46.04, 10, 4};
+    double maxPopa = 4.30, esloraTotal = 92.07;
     String etiquetaX = "", etiquetaY = "";
 
     ClinoView(Context c) {
@@ -328,16 +331,20 @@ class ClinoView extends View {
     private void calados(Canvas c) {
         float w = getWidth(), h = getHeight();
         float barra = 46 * d, m = 16 * d;
-        float x0 = m + 10 * d, x1 = w - barra - m * 2;          // popa y proa
-        float wl = h * 0.42f;                                     // flotación
-        double maxEscala = Math.max(maxPopa + 0.8, Double.isNaN(caladoPopa) ? 0 : Math.max(caladoPopa, caladoProa) + 0.3);
+        float x0 = m + 10 * d, x1 = w - barra - m * 2;          // espejo de popa y proa
+        float wl = h * 0.46f;                                     // flotación
+        boolean hay = calados != null;
+        double pr = hay ? calados[0] : maxPopa * 0.8, po = hay ? calados[1] : maxPopa * 0.8;
+        double maxEscala = Math.max(maxPopa + 0.8, hay ? Math.max(Math.max(po, pr), calados[4]) + 0.3 : 0);
         float k = (float) ((h - wl - 28 * d) / maxEscala);         // px por metro (escala vertical exagerada)
-        double pr = Double.isNaN(caladoProa) ? maxPopa * 0.8 : caladoProa;
-        double po = Double.isNaN(caladoPopa) ? maxPopa * 0.8 : caladoPopa;
-        float quillaPopa = wl + (float) po * k, quillaProa = wl + (float) pr * k;
+        double xPopa = posiciones[2], xProa = posiciones[0];
+
+        // Posición horizontal de un punto a x metros del espejo, y su calado (quilla recta entre popa y proa)
+        float escX = (x1 - x0) / (float) esloraTotal;
+        java.util.function.DoubleUnaryOperator calado = xx -> po + (pr - po) * (xx - xPopa) / (xProa - xPopa);
+        float quillaPopa = wl + (float) calado.applyAsDouble(0) * k, quillaProa = wl + (float) calado.applyAsDouble(esloraTotal) * k;
         float puntal = (float) (maxPopa + 1.6) * k;
 
-        // Cielo y agua
         p.setShader(null);
         p.setStyle(Paint.Style.FILL);
         p.setColor(0xFF1A3A4A);
@@ -346,31 +353,31 @@ class ClinoView extends View {
         // Casco
         float pendiente = (quillaProa - quillaPopa) / (x1 - x0);
         camino.reset();
-        camino.moveTo(x0, quillaPopa - puntal);                                   // cubierta en popa
-        camino.lineTo(x1 - 6 * d, quillaProa - puntal - 10 * d);                  // cubierta hasta proa (algo de arrufo)
-        camino.lineTo(x1 + 18 * d, quillaProa - puntal - 14 * d);                 // roda
-        camino.lineTo(x1, quillaProa);                                            // pie de roda
-        camino.lineTo(x0 + 14 * d, quillaPopa + pendiente * 14 * d);              // quilla
-        camino.lineTo(x0, quillaPopa - 6 * d);                                    // espejo
+        camino.moveTo(x0, quillaPopa - puntal);
+        camino.lineTo(x1 - 6 * d, quillaProa - puntal - 10 * d);
+        camino.lineTo(x1 + 18 * d, quillaProa - puntal - 14 * d);
+        camino.lineTo(x1, quillaProa);
+        camino.lineTo(x0 + 14 * d, quillaPopa + pendiente * 14 * d);
+        camino.lineTo(x0, quillaPopa - 6 * d);
         camino.close();
         p.setColor(0xFFDCE6EA);
         c.drawPath(camino, p);
-        // Superestructura en popa
         p.setColor(0xFFB8C6CC);
         float sx0 = x0 + (x1 - x0) * 0.04f, sx1 = x0 + (x1 - x0) * 0.24f;
         float ySup = quillaPopa + pendiente * (sx0 - x0) - puntal;
         c.drawRect(sx0, ySup - puntal * 0.55f, sx1, ySup + 1, p);
 
-        // Rampa de popa: cota a la que entra agua (calado máximo de popa)
-        float yRampa = quillaPopa - (float) maxPopa * k;
+        // Cota de entrada de agua por la rampa (calado máximo de popa medido en la marca de popa)
+        float xMarcaPopa = x0 + (float) xPopa * escX;
+        float yLimite = wl + (float) (calado.applyAsDouble(xPopa) - maxPopa) * k;
         p.setColor(ROJO);
         p.setStrokeWidth(4 * d);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeCap(Paint.Cap.ROUND);
-        c.drawLine(x0 - 2 * d, yRampa, x0 + 26 * d, yRampa + pendiente * 26 * d, p);
+        c.drawLine(x0 - 2 * d, yLimite - pendiente * (xMarcaPopa - x0), xMarcaPopa + 14 * d, yLimite + pendiente * 14 * d, p);
         p.setStrokeCap(Paint.Cap.BUTT);
 
-        // Agua por delante del casco (parte sumergida más oscura)
+        // Agua por delante
         p.setStyle(Paint.Style.FILL);
         p.setColor(0x884FA3C7);
         c.drawRect(m * 0.5f, wl, x1 + 26 * d, h - m * 0.5f, p);
@@ -379,24 +386,34 @@ class ClinoView extends View {
         p.setColor(AZUL);
         c.drawLine(m * 0.5f, wl, x1 + 26 * d, wl, p);
 
-        // Textos de calado
-        p.setStyle(Paint.Style.FILL);
-        p.setTextSize(15 * d);
-        p.setTypeface(Typeface.DEFAULT_BOLD);
-        p.setTextAlign(Paint.Align.LEFT);
-        p.setColor(TEXTO);
-        if (!Double.isNaN(caladoPopa)) {
-            c.drawText(String.format(Locale.getDefault(), "Popa %.2f m", caladoPopa), x0,
-                    48 * d, p);
-            p.setTextAlign(Paint.Align.RIGHT);
-            c.drawText(String.format(Locale.getDefault(), "Proa %.2f m", caladoProa), x1 + 18 * d,
-                    48 * d, p);
+        // Marcas de calado: rayas en el casco y valores
+        String[] nombre = {"Proa", "Medio", "Popa", "Rampa"};
+        int[] ind = {0, 3, 1, 4};
+        p.setTextSize(12 * d);
+        for (int i = 0; i < 4; i++) {
+            float xm = x0 + (float) posiciones[i] * escX;
+            float yq = wl + (float) calado.applyAsDouble(posiciones[i]) * k;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(2 * d);
+            p.setColor(i == 3 ? AMBAR : 0xFF2B3A42);
+            c.drawLine(xm, yq, xm, wl - 8 * d, p);
+            if (!hay) continue;
+            double v = calados[ind[i]];
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(TEXTO);
+            p.setTypeface(Typeface.DEFAULT_BOLD);
+            p.setTextAlign(i == 0 ? Paint.Align.RIGHT : i == 3 ? Paint.Align.LEFT : Paint.Align.CENTER);
+            float tx = i == 0 ? x1 + 18 * d : i == 3 ? m * 0.6f : xm;
+            float ty = i == 3 ? 30 * d : i == 2 ? 50 * d : 40 * d;
+            String txt = nombre[i] + " " + (i == 3 && v < 4.0 ? "< 4,00" : String.format(Locale.getDefault(), "%.2f", v));
+            c.drawText(txt, tx, ty, p);
         }
         p.setTypeface(Typeface.DEFAULT);
         p.setTextAlign(Paint.Align.LEFT);
         p.setTextSize(11 * d);
         p.setColor(ROJO);
-        c.drawText(String.format(Locale.getDefault(), "rampa %.2f m", maxPopa), x0 + 30 * d, yRampa + 4 * d, p);
+        c.drawText(String.format(Locale.getDefault(), "límite popa %.2f m", maxPopa), xMarcaPopa + 18 * d,
+                yLimite + pendiente * 18 * d + 4 * d, p);
         p.setColor(TEXTO2);
         c.drawText("Escala vertical exagerada", m, h - m * 0.9f, p);
 
@@ -405,10 +422,10 @@ class ClinoView extends View {
         p.setColor(0xFF1E2A30);
         c.drawRoundRect(bx0, by0, bx1, by1, 10 * d, 10 * d, p);
         double tope = maxPopa + 0.5;
-        if (!Double.isNaN(caladoPopa)) {
-            double margen = maxPopa - caladoPopa;
+        if (hay) {
+            double margen = maxPopa - po;
             p.setColor(margen > 0.30 ? VERDE : margen > 0.10 ? AMBAR : ROJO);
-            float y = by1 - (float) (Math.max(0, Math.min(tope, caladoPopa)) / tope) * (by1 - by0);
+            float y = by1 - (float) (Math.max(0, Math.min(tope, po)) / tope) * (by1 - by0);
             c.drawRoundRect(bx0 + 6 * d, y, bx1 - 6 * d, by1 - 6 * d, 6 * d, 6 * d, p);
         }
         float ym = by1 - (float) (maxPopa / tope) * (by1 - by0);

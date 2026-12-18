@@ -569,8 +569,31 @@ public class MainActivity extends Activity implements SensorEventListener, Panel
     // ---------------------------------------------------------------- Anfitrión del panel del plano
 
     @Override public SharedPreferences pref() { return pref; }
-    @Override public double eslora() { return pref.getFloat("eslora", 90f); }
-    @Override public double fPopa() { double f = pref.getFloat("fPopa", -1); return f > 0 ? f : eslora() / 2; }
+    // Posición de las marcas de calado desde el espejo de popa (Incansable: eslora total 92,07 m)
+    private static final String[] CLAVE_X = {"xProa", "xMedio", "xPopa", "xRampa"};
+    private static final float[] X_DEFECTO = {89f, 46.04f, 10f, 4f};
+    private static final String[] NOMBRE_MARCA = {"Proa (bulbo)", "Medio", "Popa", "Rampa"};
+
+    /** Posiciones {proa, medio, popa, rampa} desde el espejo de popa (m). */
+    @Override public double[] posiciones() {
+        double[] x = new double[4];
+        for (int i = 0; i < 4; i++) x[i] = pref.getFloat(CLAVE_X[i], X_DEFECTO[i]);
+        return x;
+    }
+
+    /** Distancia entre las marcas de proa y popa, o la eficaz deducida de lecturas reales. */
+    @Override public double eslora() {
+        double[] x = posiciones();
+        return pref.contains("esloraEf") ? pref.getFloat("esloraEf", 0) : x[0] - x[2];
+    }
+
+    /** Centro de flotación desde el espejo de popa; por defecto, a mitad entre las marcas de proa y popa. */
+    @Override public double xF() {
+        double[] x = posiciones();
+        return pref.contains("xF") ? pref.getFloat("xF", 0) : (x[0] + x[2]) / 2;
+    }
+
+    private double maxRampa() { return pref.getFloat("maxRampa", -1); }
     @Override public double tpc() { return pref.contains("tpc") ? pref.getFloat("tpc", 0) : TPC_ESTIMADO; }
     @Override public double maxPopa() { return pref.getFloat("maxPopa", 4.30f); }
     @Override public double maxMedio() { return pref.getFloat("maxMedio", 3.92f); }
@@ -647,63 +670,92 @@ public class MainActivity extends Activity implements SensorEventListener, Panel
         }).start();
     }
 
-    /** Calados estimados ahora, o null si falta la referencia, la eslora o el promedio. */
+    /** Calados leídos en la referencia {proa, medio, popa, rampa} (NaN si no se leyó). */
+    private double[] referencia() {
+        double[] d = new double[4];
+        String[] k = {"cProa0", "cMedio0", "cPopa0", "cRampa0"};
+        for (int i = 0; i < 4; i++) d[i] = pref.contains(k[i]) ? pref.getFloat(k[i], 0) : Double.NaN;
+        // Si la rampa no se leyó pero sí en otra ocasión, se usa la diferencia que tenía con la prolongación del casco
+        if (Double.isNaN(d[3]) && pref.contains("offRampa")) {
+            double[] x = posiciones();
+            d[3] = Inclinacion.completar(new double[]{d[0], d[1], d[2], Double.NaN}, x)[3] + pref.getFloat("offRampa", 0);
+        }
+        return d;
+    }
+
+    /** Calados estimados ahora {proa, popa, asiento, medio, rampa, flecha}, o null si falta la referencia. */
     private double[] estimar() {
         double[] m = cabeceoMedio();
         if (!pref.contains("cRef") || eslora() <= 0 || Double.isNaN(m[0])) return null;
         double dc = m[0] - pref.getFloat("cRef", 0);
-        return Inclinacion.calados(pref.getFloat("cProa0", 0), pref.getFloat("cPopa0", 0), eslora(), fPopa(), dc, hundimiento());
+        return Inclinacion.calados(referencia(), posiciones(), xF(), dc, hundimiento());
+    }
+
+    private static String m2(double v) {
+        return String.format(Locale.getDefault(), "%.2f", v);
+    }
+
+    /** Texto del calado de rampa: por debajo de 4 m no hay marcas. */
+    private static String textoRampa(double r) {
+        return r < 4.0 ? "< 4,00 (≈" + m2(r) + ")" : m2(r);
     }
 
     private void mostrarCalados() {
         double[] m = cabeceoMedio();
         double max = maxPopa();
         vista.maxPopa = max;
-        if (eslora() <= 0) {
-            valor1.setText("Faltan datos");
-            valor1.setTextColor(ClinoView.AMBAR);
-            valor2.setText("Pulsa «Datos del buque» e introduce la eslora entre marcas de calado.");
-            valor3.setText("");
-            info.setText(ayudaCalados());
-            vista.caladoPopa = vista.caladoProa = Double.NaN;
-            vista.invalidate();
-            return;
-        }
+        vista.posiciones = posiciones();
         if (!pref.contains("cRef")) {
             valor1.setText("Sin referencia");
             valor1.setTextColor(ClinoView.AMBAR);
-            valor2.setText("Lee los calados de proa y popa en las marcas y pulsa «Leer calados».");
+            valor2.setText("Lee los calados en las marcas (proa, medio, popa y rampa) y pulsa «Leer calados».");
             valor3.setText(Double.isNaN(m[0]) ? "" : String.format(Locale.getDefault(),
                     "Cabeceo medio %.2f° (±%.2f°) en %.0f s", m[0], m[1], m[2]));
+            valor3.setTextColor(ClinoView.TEXTO2);
             info.setText(ayudaCalados());
-            vista.caladoPopa = vista.caladoProa = Double.NaN;
+            vista.calados = null;
             vista.invalidate();
             return;
         }
         double[] c = estimar();
         if (c == null) return;
+        double[] x = posiciones();
+        double[] ref = referencia();
         double dc = m[0] - pref.getFloat("cRef", 0);
         double margen = max - c[1];
-        double angMax = Inclinacion.cabeceoParaPopa(max, pref.getFloat("cPopa0", 0), fPopa(), hundimiento());
+        double mr = maxRampa();
+        double margenRampa = mr > 0 ? mr - c[4] : Double.NaN;
+        double angMax = Inclinacion.cabeceoPara(max, Inclinacion.completar(ref, x)[2], x[2], xF(), hundimiento());
 
-        valor1.setText(String.format(Locale.getDefault(), "Popa %.2f m", c[1]));
+        valor1.setText("Popa " + m2(c[1]) + " m");
         valor1.setTextColor(margen > 0.30 ? ClinoView.VERDE : margen > 0.10 ? ClinoView.AMBAR : ClinoView.ROJO);
-        valor2.setText(String.format(Locale.getDefault(), "Proa %.2f m · asiento %.2f m %s", c[0], Math.abs(c[2]),
+        valor2.setText(String.format(Locale.getDefault(), "Rampa %s · Medio %s · Proa %s m\nAsiento %s m %s",
+                textoRampa(c[4]), m2(c[3]), m2(c[0]), m2(Math.abs(c[2])),
                 Math.abs(c[2]) < 0.01 ? "(aguas iguales)" : c[2] > 0 ? "por popa" : "por proa"));
-        String estado = margen <= 0 ? "⚠ CALADO MÁXIMO DE POPA SUPERADO"
-                : String.format(Locale.getDefault(), "Margen hasta %.2f m: %.2f m", max, margen);
+        StringBuilder v3 = new StringBuilder(margen <= 0 ? "⚠ CALADO MÁXIMO DE POPA SUPERADO"
+                : String.format(Locale.getDefault(), "Margen de popa hasta %.2f m: %.2f m", max, margen));
+        if (mr > 0) {
+            v3.append(margenRampa <= 0 ? "\n⚠ CALADO MÁXIMO DE RAMPA SUPERADO"
+                    : String.format(Locale.getDefault(), "\nMargen de rampa hasta %.2f m: %.2f m", mr, margenRampa));
+        }
         boolean sobreFrancobordo = c[3] > maxMedio();
-        valor3.setText(estado + String.format(Locale.getDefault(),
-                "\nCalado medio %.2f m %s (francobordo: máx. ≈ %.2f m)"
-                        + "\nΔ cabeceo %+.2f° (%s) · la popa llega a %.2f m con %+.2f°",
-                c[3], sobreFrancobordo ? "⚠ SUPERA" : "", maxMedio(),
+        v3.append(String.format(Locale.getDefault(), "\nCalado medio %.2f m %s (francobordo: máx. ≈ %.2f m)",
+                c[3], sobreFrancobordo ? "⚠ SUPERA" : "", maxMedio()));
+        if (Math.abs(c[5]) >= 0.02) {
+            v3.append(String.format(Locale.getDefault(), "\n%s %.0f cm (el medio está %s de la recta proa–popa)",
+                    c[5] > 0 ? "Arrufo" : "Quebranto", Math.abs(c[5]) * 100, c[5] > 0 ? "por debajo" : "por encima"));
+        }
+        v3.append(String.format(Locale.getDefault(), "\nΔ cabeceo %+.2f° (%s) · la popa llega a %.2f m con %+.2f°",
                 dc, dc > 0.02 ? "se apopa" : dc < -0.02 ? "se aproa" : "sin cambio", max, angMax));
-        valor3.setTextColor(margen <= 0.10 || sobreFrancobordo ? ClinoView.ROJO : ClinoView.TEXTO2);
+        valor3.setText(v3);
+        boolean peligro = margen <= 0.10 || sobreFrancobordo || (mr > 0 && margenRampa <= 0.10);
+        valor3.setTextColor(peligro ? ClinoView.ROJO : ClinoView.TEXTO2);
         double[] fin = panelPlano.proyeccion();
         if (fin != null) {
-            valor3.append(String.format(Locale.getDefault(), "\nAl terminar (plano): popa %.2f m · proa %.2f m · medio %.2f m%s",
-                    fin[1], fin[0], fin[3], fin[1] > max || fin[3] > maxMedio() ? "  ⚠" : ""));
-            if (fin[1] > max || fin[3] > maxMedio()) valor3.setTextColor(ClinoView.ROJO);
+            boolean malFin = fin[1] > max || fin[3] > maxMedio() || (mr > 0 && fin[4] > mr);
+            valor3.append(String.format(Locale.getDefault(), "\nAl terminar (plano): popa %s · rampa %s · medio %s · proa %s m%s",
+                    m2(fin[1]), textoRampa(fin[4]), m2(fin[3]), m2(fin[0]), malFin ? "  ⚠" : ""));
+            if (malFin) valor3.setTextColor(ClinoView.ROJO);
         }
         long ahoraP = SystemClock.uptimeMillis();
         if (verPlano && ahoraP - ultimoPlano > 1000) {
@@ -720,22 +772,29 @@ public class MainActivity extends Activity implements SensorEventListener, Panel
                     pref.contains("tpc") ? "" : " estimado"));
         } else {
             sb.append(String.format(Locale.getDefault(), "Sin hundimiento: solo se calcula el cambio de asiento. Al cargar, "
-                    + "el barco también se hunde entero (≈ 1 cm por cada %.0f t), así que el calado real de popa será algo "
+                    + "el barco también se hunde entero (≈ 1 cm por cada %.0f t), así que el calado real será algo "
                     + "MAYOR. Indica las toneladas en «Carga embarcada» o vuelve a leer los calados de vez en cuando.", tpc()));
+        }
+        if (Double.isNaN(ref[3])) {
+            sb.append("\nRampa sin lectura: calculada prolongando el casco desde popa y medio.");
         }
         sb.append(String.format(Locale.getDefault(), "\nLectura: media de %.0f s, ±%.2f° %s",
                 m[2], m[1], m[1] < 0.05 ? "(estable)" : m[1] < 0.2 ? "(algo de movimiento)" : "(mucho movimiento, poco fiable)"));
         long minutos = (System.currentTimeMillis() - pref.getLong("cRefT", 0)) / 60_000;
-        sb.append(String.format(Locale.getDefault(), "\nReferencia: proa %.2f / popa %.2f m, hace %d min. Eslora %.1f m, F a %.1f m de popa.",
-                pref.getFloat("cProa0", 0), pref.getFloat("cPopa0", 0), minutos, eslora(), fPopa()));
+        sb.append(String.format(Locale.getDefault(), "\nReferencia hace %d min: proa %s · medio %s · popa %s · rampa %s m.",
+                minutos, m2(ref[0]), Double.isNaN(pref.getFloat("cMedio0", Float.NaN)) ? "—" : m2(ref[1]), m2(ref[2]),
+                pref.contains("cRampa0") ? m2(ref[3]) : "—"));
+        sb.append(String.format(Locale.getDefault(), "\nMarcas desde el espejo: rampa %.1f, popa %.1f, medio %.1f, proa %.1f m. "
+                + "F a %.1f m. Eslora entre marcas %.1f m%s.", x[3], x[2], x[1], x[0], xF(), eslora(),
+                pref.contains("esloraEf") ? " (ajustada con lecturas)" : ""));
         info.setText(sb);
 
-        vista.caladoPopa = c[1];
-        vista.caladoProa = c[0];
+        vista.calados = c;
         vista.invalidate();
 
-        // Alarma: aviso al entrar en los últimos 10 cm y alarma repetida al superar el máximo
-        int nivel = margen <= 0 ? 2 : margen <= 0.10 ? 1 : 0;
+        // Alarma: aviso al entrar en los últimos 10 cm y alarma repetida al superar el máximo (popa o rampa)
+        double peor = mr > 0 ? Math.min(margen, margenRampa) : margen;
+        int nivel = peor <= 0 ? 2 : peor <= 0.10 ? 1 : 0;
         long ahora = SystemClock.uptimeMillis();
         if (pref.getBoolean("alarmaCal", true) && m[2] >= 3) {
             if (nivel == 2 && ahora - ultimaAlarma > 3000) {
@@ -752,10 +811,11 @@ public class MainActivity extends Activity implements SensorEventListener, Panel
         return "Cómo usarlo:\n"
                 + "1. Fija la tablet vertical (de canto, en horizontal) sobre la consola, en la línea de crujía, con la "
                 + "pantalla mirando a popa y bien perpendicular a crujía. Que no se mueva durante la carga.\n"
-                + "2. «Datos del buque»: revisa la eslora entre marcas (90 m), el calado máximo de popa (4,30 m), "
-                + "el TPC (estimado 12,4 t/cm) y el calado medio máximo por francobordo (3,92 m).\n"
-                + "3. Lee los calados reales en las marcas y pulsa «Leer calados».\n"
-                + "4. Mientras se carga, la app calcula cuánto se apopa y estima los calados. "
+                + "2. «Datos del buque»: revisa la posición de las marcas desde el espejo de popa (rampa 4 m, popa 10 m, "
+                + "medio 46 m, proa/bulbo 89 m), el calado máximo de popa (4,30 m), el TPC y el francobordo.\n"
+                + "3. Lee los calados reales en las cuatro marcas y pulsa «Leer calados». La rampa puede quedar en "
+                + "blanco mientras no llegue a 4 m.\n"
+                + "4. Mientras se carga, la app calcula cuánto se apopa y estima los cuatro calados. "
                 + "Vuelve a leer los calados de vez en cuando para corregir; si escribes las toneladas cargadas entre "
                 + "dos lecturas, la app calcula el TPC del barco.";
     }
@@ -790,11 +850,15 @@ public class MainActivity extends Activity implements SensorEventListener, Panel
 
     private void dialogoBuque() {
         LinearLayout l = marco();
-        EditText eL = campo(l, "Eslora entre marcas de calado de proa y popa (m)", eslora() > 0 ? eslora() : Double.NaN, "90");
-        double f = pref.getFloat("fPopa", -1);
-        EditText eF = campo(l, "Centro de flotación (F): distancia desde las marcas de popa (m). Vacío = en el medio",
-                f > 0 ? f : Double.NaN, "opcional, del cuadernillo de estabilidad");
-        EditText eM = campo(l, "Calado máximo de popa (entrada de agua por la rampa) (m)", maxPopa(), "4.30");
+        double[] x = posiciones();
+        l.addView(texto("Posición de las marcas de calado, medida desde el espejo de popa (m):", 14, ClinoView.TEXTO, true));
+        EditText[] eX = new EditText[4];
+        int[] orden = {3, 2, 1, 0};
+        for (int i : orden) eX[i] = campo(l, NOMBRE_MARCA[i], x[i], String.valueOf(X_DEFECTO[i]));
+        EditText eF = campo(l, "Centro de flotación (F) desde el espejo de popa (m). Vacío = a mitad entre proa y popa",
+                pref.contains("xF") ? xF() : Double.NaN, "opcional, del cuadernillo de estabilidad");
+        EditText eM = campo(l, "Calado máximo de popa (m)", maxPopa(), "4.30");
+        EditText eR = campo(l, "Calado máximo de rampa (m). Vacío = sin límite", maxRampa() > 0 ? maxRampa() : Double.NaN, "opcional");
         EditText eT = campo(l, "TPC: toneladas por centímetro de inmersión (t/cm)"
                 + (pref.contains("tpc") ? "" : ". Ahora: estimado con eslora y manga"), tpc(), "12.4");
         EditText eMed = campo(l, "Calado medio máximo por francobordo (m)", maxMedio(), "3.92");
@@ -804,13 +868,27 @@ public class MainActivity extends Activity implements SensorEventListener, Panel
         new AlertDialog.Builder(this).setTitle("Datos del buque").setView(sv)
                 .setPositiveButton("Guardar", (d, w) -> {
                     SharedPreferences.Editor e = pref.edit();
-                    double vL = leer(eL), vF = leer(eF), vM = leer(eM), vT = leer(eT), vP = leer(eP);
-                    if (vL > 5 && vL < 400) e.putFloat("eslora", (float) vL);
-                    if (vF > 0 && vF < (vL > 5 ? vL : eslora())) e.putFloat("fPopa", (float) vF); else e.remove("fPopa");
+                    double[] nx = new double[4];
+                    for (int i = 0; i < 4; i++) {
+                        double v = leer(eX[i]);
+                        nx[i] = v >= 0 && v < 300 ? v : x[i];
+                    }
+                    if (nx[0] > nx[1] && nx[1] > nx[2] && nx[2] > nx[3]) {
+                        boolean cambia = false;
+                        for (int i = 0; i < 4; i++) {
+                            cambia |= Math.abs(nx[i] - x[i]) > 0.005;
+                            e.putFloat(CLAVE_X[i], (float) nx[i]);
+                        }
+                        if (cambia) e.remove("esloraEf"); // la eslora ajustada con lecturas ya no vale
+                    } else {
+                        Toast.makeText(this, "Las marcas deben ir en orden: rampa < popa < medio < proa", Toast.LENGTH_LONG).show();
+                    }
+                    double vF = leer(eF), vM = leer(eM), vR = leer(eR), vT = leer(eT), vP = leer(eP), vMed = leer(eMed);
+                    if (vF > 0 && vF < 300) e.putFloat("xF", (float) vF); else e.remove("xF");
                     if (vM > 0.5 && vM < 30) e.putFloat("maxPopa", (float) vM);
+                    if (vR > 0.5 && vR < 30) e.putFloat("maxRampa", (float) vR); else e.remove("maxRampa");
                     if (vT > 0 && (pref.contains("tpc") || Math.abs(vT - TPC_ESTIMADO) > 0.05)) e.putFloat("tpc", (float) vT);
                     else if (!(vT > 0)) e.remove("tpc");
-                    double vMed = leer(eMed);
                     if (vMed > 0.5 && vMed < 30) e.putFloat("maxMedio", (float) vMed);
                     if (vP >= 2 && vP <= 120) e.putFloat("promedio", (float) vP);
                     e.apply();
@@ -826,66 +904,70 @@ public class MainActivity extends Activity implements SensorEventListener, Panel
         }
         double[] est = estimar();
         LinearLayout l = marco();
-        TextView t = texto("Lee los calados en las marcas ahora. La app guarda el cabeceo actual como referencia.",
-                14, 0xFFB0BEC5, false);
-        l.addView(t);
-        EditText eProa = campo(l, "Calado de proa (m)", est != null ? est[0] : Double.NaN, "p. ej. 3.60");
-        EditText ePopa = campo(l, "Calado de popa (m)", est != null ? est[1] : Double.NaN, "p. ej. 3.20");
+        l.addView(texto("Lee los calados en las marcas ahora. La app guarda el cabeceo actual como referencia.",
+                14, 0xFFB0BEC5, false));
+        EditText eProa = campo(l, "Calado de proa, en el bulbo (m)", est != null ? est[0] : Double.NaN, "p. ej. 3.60");
+        EditText eMedio = campo(l, "Calado medio, a mitad de eslora (m)", est != null ? est[3] : Double.NaN, "p. ej. 3.40");
+        EditText ePopa = campo(l, "Calado de popa, a 10 m del espejo (m)", est != null ? est[1] : Double.NaN, "p. ej. 3.20");
+        EditText eRampa = campo(l, "Calado de rampa, a 4 m del espejo (m). En blanco si no llega a las marcas (4 m)",
+                est != null && est[4] >= 4.0 ? est[4] : Double.NaN, "en blanco si < 4,00");
         double tonPlano = panelPlano.activo() ? Math.abs(panelPlano.pesoDesdeReferencia()) : Double.NaN;
         EditText eTon = pref.contains("cRef") ? campo(l, (panelPlano.activo() && panelPlano.signo() < 0
                 ? "Toneladas descargadas" : "Toneladas cargadas") + " desde la lectura anterior "
                 + "(opcional: con esto la app calcula el TPC del barco)", tonPlano > 0 ? tonPlano : Double.NaN, "opcional") : null;
-        new AlertDialog.Builder(this).setTitle("Leer calados").setView(l)
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        new AlertDialog.Builder(this).setTitle("Leer calados").setView(sv)
                 .setPositiveButton("Guardar", (d, w) -> {
-                    double proa = leer(eProa), popa = leer(ePopa);
-                    if (!(proa > 0 && proa < 30 && popa > 0 && popa < 30)) {
-                        Toast.makeText(this, "Introduce los dos calados en metros", Toast.LENGTH_LONG).show();
+                    double[] lect = {leer(eProa), leer(eMedio), leer(ePopa), leer(eRampa)};
+                    if (!(lect[0] > 0 && lect[0] < 30 && lect[2] > 0 && lect[2] < 30)) {
+                        Toast.makeText(this, "Hacen falta al menos los calados de proa y popa", Toast.LENGTH_LONG).show();
                         return;
                     }
+                    for (int i : new int[]{1, 3}) if (!(lect[i] > 0 && lect[i] < 30)) lect[i] = Double.NaN;
                     double ton = eTon == null ? Double.NaN : leer(eTon);
                     if (panelPlano.activo() && panelPlano.signo() < 0) ton = -ton;
-                    guardarReferencia(proa, popa, cabeceoMedio()[0], ton);
+                    guardarReferencia(lect, cabeceoMedio()[0], ton);
                 })
                 .setNegativeButton("Cancelar", null).show();
     }
 
     /**
      * Guarda una lectura real de calados como nueva referencia. Si ya había una anterior, compara:
-     *  - el cambio de asiento con el cambio de cabeceo → eslora efectiva (corrige medida y alineación);
-     *  - el hundimiento con las toneladas cargadas → TPC del barco.
+     *  - el cambio de asiento proa–popa con el cambio de cabeceo → eslora eficaz (corrige medida y alineación);
+     *  - el hundimiento en el centro de flotación con las toneladas → TPC del barco.
      */
-    private void guardarReferencia(double proa, double popa, double cab, double toneladas) {
+    private void guardarReferencia(double[] lect, double cab, double toneladas) {
         StringBuilder msg = new StringBuilder();
         double nuevaEslora = Double.NaN, nuevoTpc = Double.NaN;
         if (pref.contains("cRef") && eslora() > 0) {
-            double proa0 = pref.getFloat("cProa0", 0), popa0 = pref.getFloat("cPopa0", 0);
+            double[] ant = referencia(), x = posiciones();
             double dc = cab - pref.getFloat("cRef", 0);
-            double dAsiento = (popa - proa) - (popa0 - proa0);
+            double dAsiento = (lect[2] - lect[0]) - (ant[2] - ant[0]);
             double le = Inclinacion.esloraEfectiva(dAsiento, dc);
             if (Math.abs(dc) >= 0.15 && Math.abs(dAsiento) >= 0.08 && le > eslora() * 0.6 && le < eslora() * 1.5
                     && Math.abs(le - eslora()) > eslora() * 0.03) {
                 nuevaEslora = le;
                 msg.append(String.format(Locale.getDefault(),
-                        "• El asiento cambió %.2f m con %.2f° de cabeceo: eslora efectiva %.1f m (tienes %.1f m). "
+                        "• El asiento proa–popa cambió %.2f m con %.2f° de cabeceo: eslora eficaz %.1f m (ahora %.1f m). "
                                 + "Corrige errores de medida y de alineación de la tablet.\n\n", dAsiento, dc, le, eslora()));
             }
             if (!Double.isNaN(toneladas) && toneladas != 0) {
-                // Hundimiento en el centro de flotación: cambio del calado medio menos el efecto del asiento
-                double t = Math.tan(Math.toRadians(dc));
-                double hund = ((proa + popa) - (proa0 + popa0)) / 2 - (fPopa() - eslora() / 2) * t;
+                // Hundimiento = cambio del calado en el centro de flotación (allí el giro no cambia el calado)
+                double hund = Inclinacion.caladoEn(lect, x, xF()) - Inclinacion.caladoEn(ant, x, xF());
                 if (Math.abs(hund) >= 0.03 && Math.signum(hund) == Math.signum(toneladas)) {
                     nuevoTpc = toneladas / (hund * 100);
                     msg.append(String.format(Locale.getDefault(),
-                            "• Con %.0f t el calado medio en el centro de flotación cambió %.1f cm: TPC ≈ %.1f t/cm.\n\n",
+                            "• Con %.0f t el calado en el centro de flotación cambió %.1f cm: TPC ≈ %.1f t/cm.\n\n",
                             Math.abs(toneladas), hund * 100, nuevoTpc));
                 } else {
-                    Toast.makeText(this, "El calado medio apenas cambió: hace falta más carga para calcular el TPC",
+                    Toast.makeText(this, "El calado apenas cambió: hace falta más carga para calcular el TPC",
                             Toast.LENGTH_LONG).show();
                 }
             }
         }
         if (msg.length() == 0) {
-            fijarReferencia(proa, popa, cab);
+            fijarReferencia(lect, cab);
             return;
         }
         final double le = nuevaEslora, tpc = nuevoTpc;
@@ -893,20 +975,26 @@ public class MainActivity extends Activity implements SensorEventListener, Panel
                 .setMessage(msg.append("¿Aplicar?").toString())
                 .setPositiveButton("Aplicar", (d, w) -> {
                     SharedPreferences.Editor e = pref.edit();
-                    if (!Double.isNaN(le)) {
-                        if (pref.getFloat("fPopa", -1) > 0) e.putFloat("fPopa", (float) (le * fPopa() / eslora()));
-                        e.putFloat("eslora", (float) le);
-                    }
+                    if (!Double.isNaN(le)) e.putFloat("esloraEf", (float) le);
                     if (!Double.isNaN(tpc)) e.putFloat("tpc", (float) tpc);
                     e.apply();
-                    fijarReferencia(proa, popa, cab);
+                    fijarReferencia(lect, cab);
                 })
-                .setNegativeButton("No", (d, w) -> fijarReferencia(proa, popa, cab)).show();
+                .setNegativeButton("No", (d, w) -> fijarReferencia(lect, cab)).show();
     }
 
-    private void fijarReferencia(double proa, double popa, double cab) {
-        pref.edit().putFloat("cProa0", (float) proa).putFloat("cPopa0", (float) popa).putFloat("cRef", (float) cab)
-                .putLong("cRefT", System.currentTimeMillis()).putFloat("cargaT", 0).apply();
+    private void fijarReferencia(double[] lect, double cab) {
+        SharedPreferences.Editor e = pref.edit();
+        String[] k = {"cProa0", "cMedio0", "cPopa0", "cRampa0"};
+        for (int i = 0; i < 4; i++) {
+            if (Double.isNaN(lect[i])) e.remove(k[i]); else e.putFloat(k[i], (float) lect[i]);
+        }
+        if (!Double.isNaN(lect[3])) {
+            // Diferencia de la rampa con la prolongación del casco, para estimarla cuando no se pueda leer
+            double ext = Inclinacion.completar(new double[]{lect[0], lect[1], lect[2], Double.NaN}, posiciones())[3];
+            e.putFloat("offRampa", (float) (lect[3] - ext));
+        }
+        e.putFloat("cRef", (float) cab).putLong("cRefT", System.currentTimeMillis()).putFloat("cargaT", 0).apply();
         panelPlano.marcarReferencia();
         Toast.makeText(this, panelPlano.activo() ? "Referencia guardada con lo marcado en el plano hasta ahora."
                 : "Referencia guardada. La carga embarcada vuelve a 0.", Toast.LENGTH_LONG).show();
