@@ -1,0 +1,14 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+# Firma de release: NUNCA subir al repositorio
+keystore.properties
+*.jks
+*.keystore

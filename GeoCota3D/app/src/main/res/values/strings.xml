@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GeoCota 3D</string>
+    <string name="channel_recording">Grabación de track</string>
+    <string name="channel_recording_desc">Notificación persistente mientras se graba un recorrido</string>
+</resources>

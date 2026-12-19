@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>GeoCota 3D – visor</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; }
+  canvas { display: block; touch-action: none; }
+  #attr { position: absolute; right: 4px; bottom: 2px; font: 10px sans-serif; color: #ddd;
+          background: rgba(0,0,0,.45); padding: 1px 5px; border-radius: 3px; display: none; }
+  #msg  { position: absolute; left: 8px; top: 8px; right: 8px; font: 13px sans-serif; color: #ffb4a9;
+          background: rgba(0,0,0,.6); padding: 6px 8px; border-radius: 6px; display: none; }
+  #empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+           font: 15px sans-serif; color: #8b949e; pointer-events: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./lib/three.module.min.js", "three/addons/": "./lib/addons/" } }
+</script>
+</head>
+<body>
+<div id="empty">Esperando puntos del recorrido…</div>
+<div id="attr"></div>
+<div id="msg"></div>
+<script type="module" src="./viewer.js"></script>
+</body>
+</html>

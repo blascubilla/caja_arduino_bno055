@@ -1,0 +1,32 @@
+package com.geocota3d
+
+import android.app.Application
+import com.geocota3d.data.AppDatabase
+import com.geocota3d.data.TrackRepository
+import com.geocota3d.recording.NotificationHelper
+import com.geocota3d.settings.AppSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/** Contenedor de dependencias manual (sin framework de DI para mantener el build simple). */
+class GeoCotaApp : Application() {
+    lateinit var repository: TrackRepository
+        private set
+    lateinit var settings: AppSettings
+        private set
+
+    /** Ámbito de la aplicación para trabajos que deben sobrevivir a una pantalla. */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun onCreate() {
+        super.onCreate()
+        val db = AppDatabase.build(this)
+        repository = TrackRepository(db.trackDao())
+        settings = AppSettings(this)
+        NotificationHelper.createChannel(this)
+        // Al arrancar el proceso no hay grabación activa: cerrar lo que haya quedado abierto.
+        appScope.launch { repository.recoverUnfinished() }
+    }
+}
