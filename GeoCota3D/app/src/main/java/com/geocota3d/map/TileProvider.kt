@@ -22,7 +22,20 @@ data class OfflineMap(
     val maxZoom: Int?,
     val bounds: String?,
     val sizeBytes: Long,
+    /** "tms" (estándar MBTiles) o "xyz" (algunas herramientas lo escriben así). */
+    val scheme: String = "tms",
 )
+
+/** Evento de diagnóstico: de dónde salió (o no) cada tesela pedida por el visor. */
+data class TileEvent(
+    val z: Int, val x: Int, val y: Int,
+    val lat: Double, val lon: Double,
+    val source: String,
+    val bytes: Int,
+    val detail: String? = null,
+)
+
+private class OpenMap(val db: SQLiteDatabase, val xyz: Boolean, val bounds: DoubleArray?, val name: String)
 
 /**
  * Proveedor de teselas para el visor 3D. El WebView pide `…/tiles/{z}/{x}/{y}.png` y esta
@@ -39,6 +52,23 @@ class TileProvider(context: Context) {
     private val mapsDir = File(context.filesDir, "maps").apply { mkdirs() }
     private val cacheDir = File(context.filesDir, "tile-cache").apply { mkdirs() }
     private val dbs = LinkedHashMap<File, SQLiteDatabase>()
+    private val openMaps = LinkedHashMap<File, OpenMap>()
+    private val events = ArrayDeque<TileEvent>()
+
+    /** Últimas teselas servidas (más reciente primero), para la pantalla de diagnóstico. */
+    @Synchronized
+    fun recentEvents(): List<TileEvent> = events.toList().asReversed()
+
+    /** Bytes de la última tesela servida con éxito (vista previa en el diagnóstico). */
+    @Volatile var lastTileBytes: ByteArray? = null
+        private set
+
+    @Synchronized
+    private fun log(e: TileEvent) {
+        events.addLast(e)
+        while (events.size > 40) events.removeFirst()
+        Log.d("TileProvider", "${e.z}/${e.x}/${e.y} (${"%.5f".format(java.util.Locale.US, e.lat)}, ${"%.5f".format(java.util.Locale.US, e.lon)}) ← ${e.source} ${e.bytes} B ${e.detail ?: ""}")
+    }
     @Volatile private var lastNetworkFailMs = 0L
 
     // ------------------------------------------------------------ mapas importados
@@ -59,6 +89,7 @@ class TileProvider(context: Context) {
                     maxZoom = meta["maxzoom"]?.toIntOrNull(),
                     bounds = meta["bounds"],
                     sizeBytes = f.length(),
+                    scheme = meta["scheme"]?.lowercase()?.takeIf { it == "xyz" } ?: "tms",
                 )
             }.getOrNull()
         }
@@ -82,6 +113,7 @@ class TileProvider(context: Context) {
             error("No es un MBTiles válido (falta la tabla 'tiles' o está vacía)")
         }
         synchronized(this) {
+            openMaps.remove(dest)
             dbs.remove(dest)?.close()
             dest.delete()
             tmp.renameTo(dest)
@@ -91,6 +123,7 @@ class TileProvider(context: Context) {
 
     @Synchronized
     fun deleteMap(map: OfflineMap) {
+        openMaps.remove(map.file)
         dbs.remove(map.file)?.close()
         map.file.delete()
     }
@@ -123,47 +156,74 @@ class TileProvider(context: Context) {
     /** Devuelve los bytes de la tesela XYZ o null. Se llama desde el hilo de red del WebView. */
     @WorkerThread
     fun tile(z: Int, x: Int, y: Int): ByteArray? {
-        exact(z, x, y, allowNetwork = true)?.let { return it }
+        val (lat, lon) = TileMath.tileCenter(z, x, y)
+        exact(z, x, y, allowNetwork = true)?.let { (bytes, src) ->
+            log(TileEvent(z, x, y, lat, lon, src, bytes.size))
+            lastTileBytes = bytes
+            return bytes
+        }
         // Overzoom: ampliar una tesela de menor zoom ya disponible (offline o en caché).
         for (k in 1..MAX_OVERZOOM) {
             if (z - k < 0) break
             val a = TileMath.ancestor(z, x, y, k)
-            val parent = exact(a.z, a.x, a.y, allowNetwork = false) ?: continue
-            return crop(parent, a) ?: continue
+            val (parent, src) = exact(a.z, a.x, a.y, allowNetwork = false) ?: continue
+            val out = crop(parent, a) ?: continue
+            log(TileEvent(z, x, y, lat, lon, "ampliada desde z${a.z} ($src)", out.size))
+            lastTileBytes = out
+            return out
         }
+        log(TileEvent(z, x, y, lat, lon, "FALTA", 0, lastError))
         return null
     }
 
-    private fun exact(z: Int, x: Int, y: Int, allowNetwork: Boolean): ByteArray? {
+    @Volatile private var lastError: String? = null
+
+    private fun exact(z: Int, x: Int, y: Int, allowNetwork: Boolean): Pair<ByteArray, String>? {
         fromMbtiles(z, x, y)?.let { return it }
         val f = File(cacheDir, "$z/$x/$y.tile")
         val fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < MAX_AGE_MS
-        if (fresh) return f.readBytes().also { f.setLastModified(System.currentTimeMillis()) }
+        if (fresh) return (f.readBytes() to "caché").also { f.setLastModified(System.currentTimeMillis()) }
         if (allowNetwork) download(z, x, y)?.let { bytes ->
             runCatching {
                 f.parentFile?.mkdirs()
                 f.writeBytes(bytes)
                 if (++writes % 200 == 0) trimCache()
             }
-            return bytes
+            return bytes to "OpenStreetMap"
         }
         // Sin red: usar la copia vieja si existe.
-        return if (f.exists()) f.readBytes() else null
+        return if (f.exists()) f.readBytes() to "caché (vieja)" else null
     }
 
     @Volatile private var writes = 0
 
     @Synchronized
-    private fun fromMbtiles(z: Int, x: Int, y: Int): ByteArray? {
-        val row = TileMath.xyzToTmsRow(z, y)
+    private fun fromMbtiles(z: Int, x: Int, y: Int): Pair<ByteArray, String>? {
         for (f in mapsDir.listFiles { file -> file.extension.equals("mbtiles", true) }.orEmpty()) {
-            val d = db(f) ?: continue
-            d.rawQuery(
+            val m = openMap(f) ?: continue
+            // Sólo usar el mapa dentro de su zona declarada (evita teselas de otro lugar).
+            if (m.bounds != null && !TileMath.tileIntersects(z, x, y, m.bounds)) continue
+            val row = if (m.xyz) y else TileMath.xyzToTmsRow(z, y)
+            m.db.rawQuery(
                 "SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=? LIMIT 1",
                 arrayOf(z.toString(), x.toString(), row.toString()),
-            ).use { c -> if (c.moveToFirst()) return c.getBlob(0) }
+            ).use { c -> if (c.moveToFirst()) return c.getBlob(0) to "mapa ${m.name}" }
         }
         return null
+    }
+
+    private fun openMap(f: File): OpenMap? = openMaps[f] ?: run {
+        val d = db(f) ?: return null
+        val meta = HashMap<String, String>()
+        runCatching {
+            d.rawQuery("SELECT name, value FROM metadata", null).use { c ->
+                while (c.moveToNext()) meta[c.getString(0)] = c.getString(1) ?: ""
+            }
+        }
+        val bounds = meta["bounds"]?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }
+            ?.takeIf { it.size == 4 }?.toDoubleArray()
+        OpenMap(d, meta["scheme"].equals("xyz", true), bounds, meta["name"] ?: f.nameWithoutExtension)
+            .also { openMaps[f] = it }
     }
 
     private fun db(f: File): SQLiteDatabase? = dbs[f] ?: runCatching {
@@ -174,17 +234,22 @@ class TileProvider(context: Context) {
         // Tras un fallo de red, no reintentar cada tesela durante 30 s (modo offline rápido).
         if (System.currentTimeMillis() - lastNetworkFailMs < 30_000) return null
         return try {
-            val c = URL(OSM_URL.format(z, x, y)).openConnection() as HttpURLConnection
+            val c = URL(String.format(java.util.Locale.US, OSM_URL, z, x, y)).openConnection() as HttpURLConnection
             c.connectTimeout = 6000
             c.readTimeout = 10000
             c.setRequestProperty("User-Agent", USER_AGENT)
             try {
-                if (c.responseCode != 200) null else c.inputStream.use { it.readBytes() }
+                val code = c.responseCode
+                if (code != 200) {
+                    lastError = "OSM respondió HTTP $code"
+                    null
+                } else c.inputStream.use { it.readBytes() }.also { lastError = null }
             } finally {
                 c.disconnect()
             }
         } catch (e: java.io.IOException) {
             lastNetworkFailMs = System.currentTimeMillis()
+            lastError = "Sin conexión: ${e.javaClass.simpleName}"
             Log.i("TileProvider", "Sin red para teselas: ${e.message}")
             null
         }

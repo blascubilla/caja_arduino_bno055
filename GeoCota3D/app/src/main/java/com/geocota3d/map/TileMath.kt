@@ -39,3 +39,23 @@ object TileMath {
         else -> "image/png"
     }
 }
+
+/** Centro geográfico de una tesela XYZ (para el diagnóstico). */
+fun TileMath.tileCenter(z: Int, x: Int, y: Int): Pair<Double, Double> {
+    val n = (1 shl z).toDouble()
+    val lon = (x + 0.5) / n * 360.0 - 180.0
+    val t = Math.PI * (1 - 2 * (y + 0.5) / n)
+    val lat = Math.toDegrees(kotlin.math.atan(kotlin.math.sinh(t)))
+    return lat to lon
+}
+
+/** ¿La tesela (z,x,y) toca el recuadro [west, south, east, north]? */
+fun TileMath.tileIntersects(z: Int, x: Int, y: Int, bounds: DoubleArray): Boolean {
+    val n = (1 shl z).toDouble()
+    val west = x / n * 360.0 - 180.0
+    val east = (x + 1) / n * 360.0 - 180.0
+    fun lat(yy: Double) = Math.toDegrees(kotlin.math.atan(kotlin.math.sinh(Math.PI * (1 - 2 * yy / n))))
+    val north = lat(y.toDouble())
+    val south = lat(y + 1.0)
+    return east >= bounds[0] && west <= bounds[2] && north >= bounds[1] && south <= bounds[3]
+}

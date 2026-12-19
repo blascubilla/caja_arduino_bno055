@@ -59,6 +59,7 @@ import com.geocota3d.io.GeoJsonExporter
 import com.geocota3d.io.GpxExporter
 import com.geocota3d.ui.Fmt
 import com.geocota3d.ui.components.HeightLegend
+import com.geocota3d.ui.components.OfflineMapsDialog
 import com.geocota3d.ui.components.ProfileChart
 import com.geocota3d.ui.components.ProfileSeries
 import com.geocota3d.ui.theme.Palette
@@ -169,6 +170,9 @@ fun ViewerScreen(trackId: Long, onBack: () -> Unit, onCompare: (Long, Long) -> U
                             enabled = track?.altitudeSource != AltitudeSource.BAROMETER,
                             onClick = { menuOpen = false; dialog = ViewerDialog.Dem },
                         )
+                        DropdownMenuItem(text = { Text("Mapas offline y diagnóstico…") }, onClick = {
+                            menuOpen = false; dialog = ViewerDialog.Maps
+                        })
                         DropdownMenuItem(text = { Text("Renombrar…") }, onClick = {
                             menuOpen = false; dialog = ViewerDialog.Rename
                         })
@@ -332,11 +336,12 @@ fun ViewerScreen(trackId: Long, onBack: () -> Unit, onCompare: (Long, Long) -> U
             },
             confirmButton = { TextButton(onClick = { dialog = null }) { Text("Cerrar") } },
         )
+        ViewerDialog.Maps -> OfflineMapsDialog(onDismiss = { dialog = null })
         null -> Unit
     }
 }
 
-private enum class ViewerDialog { Rename, Delete, LoopClosure, Dem, Compare }
+private enum class ViewerDialog { Rename, Delete, LoopClosure, Dem, Compare, Maps }
 
 private fun fileBase(t: TrackEntity?): String =
     (t?.name ?: "track").replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').ifEmpty { "track" }
@@ -374,18 +379,29 @@ private fun Stat(label: String, value: String, color: androidx.compose.ui.graphi
 @Composable
 private fun SelectedInfo(samples: List<SampleEntity>, selected: Int?) {
     val s = selected?.let { samples.getOrNull(it) }
+    val context = LocalContext.current
     val text = if (s == null) "Tocá el perfil o el track 3D para ver un punto"
     else buildString {
         append("${Fmt.distance(s.distanceM)} · ${Fmt.height(s.altitudeRelM)} · ${Fmt.time(s.timestamp)}")
         s.speedMps?.let { append(String.format(Locale.US, " · %.0f km/h", it * 3.6)) }
         s.pressureHpa?.let { append(String.format(Locale.US, " · %.2f hPa", it)) }
+        append(String.format(Locale.US, "\n%.6f, %.6f", s.lat, s.lon))
     }
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = if (s == null) MaterialTheme.colorScheme.onSurfaceVariant else Palette.highlight,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-    )
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (s == null) MaterialTheme.colorScheme.onSurfaceVariant else Palette.highlight,
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+        if (s != null) TextButton(onClick = {
+            // Abre el punto en Google Maps (o cualquier app de mapas instalada).
+            val geo = String.format(Locale.US, "geo:%.6f,%.6f?q=%.6f,%.6f", s.lat, s.lon, s.lat, s.lon)
+            runCatching {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(geo)))
+            }
+        }) { Text("Ver en Maps") }
+    }
 }
 
 @Composable

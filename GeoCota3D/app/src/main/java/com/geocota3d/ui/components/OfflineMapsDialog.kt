@@ -35,7 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.geocota3d.GeoCotaApp
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import com.geocota3d.map.OfflineMap
+import com.geocota3d.map.TileEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,10 +59,15 @@ fun OfflineMapsDialog(onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
+    var events by remember { mutableStateOf<List<TileEvent>>(emptyList()) }
+    var preview by remember { mutableStateOf<ImageBitmap?>(null) }
+
     LaunchedEffect(version) {
         withContext(Dispatchers.IO) {
             maps = tiles.listMaps()
             cacheBytes = tiles.cacheSizeBytes()
+            events = tiles.recentEvents()
+            preview = tiles.lastTileBytes?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }
         }
     }
 
@@ -99,8 +110,9 @@ fun OfflineMapsDialog(onDismiss: () -> Unit) {
                             Text(m.name)
                             Text(
                                 String.format(
-                                    Locale.US, "%s · zoom %s–%s · %s",
+                                    Locale.US, "%s · zoom %s–%s · %s · filas %s",
                                     m.format.uppercase(Locale.US), m.minZoom ?: "?", m.maxZoom ?: "?", mb(m.sizeBytes),
+                                    m.scheme.uppercase(Locale.US),
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -125,6 +137,36 @@ fun OfflineMapsDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text("Diagnóstico: últimas teselas pedidas por el visor", style = MaterialTheme.typography.titleSmall)
+                if (events.isEmpty()) {
+                    Text(
+                        "Todavía ninguna. Abrí un track con \"Mapa\" activado y volvé acá.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        preview?.let {
+                            Image(it, contentDescription = "Última tesela recibida", modifier = Modifier.size(96.dp))
+                        }
+                        val ok = events.count { it.bytes > 0 }
+                        Text(
+                            "$ok de ${events.size} servidas.\nArriba: la última tesela recibida (debería verse tu barrio).",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    events.take(12).forEach { e ->
+                        Text(
+                            String.format(
+                                Locale.US, "z%d %d/%d · %.4f, %.4f · %s%s",
+                                e.z, e.x, e.y, e.lat, e.lon, e.source,
+                                if (e.bytes > 0) " · ${e.bytes / 1024} KB" else (e.detail?.let { " · $it" } ?: ""),
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (e.bytes > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    TextButton(onClick = { version++ }) { Text("Actualizar") }
+                }
                 Text("Caché de teselas vistas", style = MaterialTheme.typography.titleSmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${mb(cacheBytes)} (máx. ${mb(com.geocota3d.map.TileProvider.MAX_CACHE_BYTES)})", Modifier.weight(1f))
