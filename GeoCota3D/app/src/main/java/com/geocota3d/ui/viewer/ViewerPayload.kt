@@ -16,7 +16,11 @@ class ViewerTrack(
 )
 
 object ViewerPayload {
-    const val OSM_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    /**
+     * Las teselas pasan por [com.geocota3d.map.TileProvider] (mapas .mbtiles importados,
+     * caché offline y, si hay red, OpenStreetMap). Ver Viewer3D.
+     */
+    const val OSM_TILES = "https://appassets.androidplatform.net/tiles/{z}/{x}/{y}.png"
     const val OSM_ATTRIBUTION = "© OpenStreetMap contributors"
 
     fun fromSamples(samples: List<SampleEntity>, offset: Double = 0.0): List<LivePoint> =

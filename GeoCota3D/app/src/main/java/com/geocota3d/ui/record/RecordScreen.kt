@@ -69,6 +69,7 @@ import com.geocota3d.recording.TrackRecordingService
 import com.geocota3d.settings.AppSettings
 import com.geocota3d.ui.Fmt
 import com.geocota3d.ui.components.HeightLegend
+import com.geocota3d.ui.components.OfflineMapsDialog
 import com.geocota3d.ui.components.ProfileChart
 import com.geocota3d.ui.components.ProfileSeries
 import com.geocota3d.ui.theme.Palette
@@ -99,6 +100,7 @@ fun RecordScreen(onOpenHistory: () -> Unit, onOpenTrack: (Long) -> Unit) {
     }
     var pendingStart by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showMaps by remember { mutableStateOf(false) }
     var showLimits by remember { mutableStateOf(false) }
     var showBgExplain by remember { mutableStateOf(false) }
     var permDenied by remember { mutableStateOf(false) }
@@ -207,7 +209,12 @@ fun RecordScreen(onOpenHistory: () -> Unit, onOpenTrack: (Long) -> Unit) {
         }
     }
 
-    if (showSettings) SettingsDialog(app.settings, settings, onDismiss = { showSettings = false })
+    if (showSettings) SettingsDialog(
+        app.settings, settings,
+        onDismiss = { showSettings = false },
+        onOpenMaps = { showSettings = false; showMaps = true },
+    )
+    if (showMaps) OfflineMapsDialog(onDismiss = { showMaps = false })
     if (showLimits) LimitationsDialog(onDismiss = { showLimits = false })
     if (showBgExplain) AlertDialog(
         onDismissRequest = { showBgExplain = false },
@@ -372,7 +379,12 @@ private fun HowTo() {
 }
 
 @Composable
-private fun SettingsDialog(store: AppSettings, s: com.geocota3d.settings.Settings, onDismiss: () -> Unit) {
+private fun SettingsDialog(
+    store: AppSettings,
+    s: com.geocota3d.settings.Settings,
+    onDismiss: () -> Unit,
+    onOpenMaps: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Ajustes") },
@@ -390,9 +402,12 @@ private fun SettingsDialog(store: AppSettings, s: com.geocota3d.settings.Setting
                 ) { v -> store.update { it.copy(driftCompensation = v) } }
                 SwitchRow(
                     "Mapa base OpenStreetMap",
-                    "Descarga teselas de tile.openstreetmap.org (requiere internet).",
+                    "Mapas .mbtiles importados, teselas guardadas o tile.openstreetmap.org si hay internet.",
                     s.showMapTiles,
                 ) { v -> store.update { it.copy(showMapTiles = v) } }
+                OutlinedButton(onClick = onOpenMaps, modifier = Modifier.fillMaxWidth()) {
+                    Text("Mapas offline…")
+                }
                 Column {
                     Text(String.format(Locale.US, "Temperatura del aire: %.0f °C", s.airTempC))
                     Text(

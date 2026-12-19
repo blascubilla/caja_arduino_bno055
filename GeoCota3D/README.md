@@ -53,6 +53,7 @@ GeoCota3D/
         │       │   └── NotificationHelper.kt     notificación persistente con Pausar/Finalizar
         │       ├── data/       Entities.kt, TrackDao.kt, AppDatabase.kt, TrackRepository.kt
         │       ├── io/         GpxExporter/Importer, GeoJsonExporter/Importer, ImportedTrack.kt
+        │       ├── map/        TileProvider.kt (MBTiles + caché offline + OSM), TileMath.kt
         │       ├── dem/        DemClient.kt (OpenTopoData SRTM 30 m, opcional, online)
         │       ├── compare/    TrackComparator.kt (alineación + tramos críticos recurrentes)
         │       ├── geo/        GeoMath.kt, ColorRamp.kt
@@ -165,7 +166,25 @@ Release usa R8 (minify + shrink): ~1,5 MB.
 - **Perfil 2D sincronizado**: tocar/arrastrar en el perfil resalta el punto en 3D y viceversa.
 - **Nivel de agua simulado**: plano azul a la altura elegida + % del recorrido cubierto.
 
-## 8. Formatos
+## 8. Mapas offline
+
+El visor pide las teselas a `https://appassets.androidplatform.net/tiles/{z}/{x}/{y}.png`, que
+responde `map/TileProvider.kt` dentro de la app, en este orden:
+
+1. **Mapas `.mbtiles` importados** (Ajustes › *Mapas offline…* › *Importar*). Raster PNG/JPG/WebP.
+2. **Caché de teselas ya vistas** (`filesDir/tile-cache`, hasta 200 MB, se renuevan cada 7 días):
+   abrí tus tracks una vez con internet y quedan disponibles sin conexión.
+3. **tile.openstreetmap.org** si hay red (sin precarga masiva, respetando su política de uso).
+4. Si falta una tesela en el zoom pedido, se **amplía la de un zoom menor** (hasta 5 niveles).
+
+**Mapas Garmin `.img`** (p. ej. `gmapsupp.img` de i-nis.com.ar, que cubre Argentina, Paraguay,
+Uruguay, Bolivia, Chile y sur de Brasil): es un formato vectorial propietario sin librería
+confiable para Android. Esos mapas se generan con datos de OpenStreetMap, los mismos que usa
+este visor. Para un `.mbtiles` de tu zona sin descargar masivamente del servidor de OSM: en QGIS,
+cargar el extracto de Paraguay de Geofabrik (shapefile), dar estilo y usar
+*Procesos › Generar teselas XYZ (MBTiles)* sobre el área de tus recorridos.
+
+## 9. Formatos
 
 - **GPX 1.1**: `<ele>` = altitud GNSS cruda; datos propios en `<extensions>` con el espacio de nombres
   `gc:` (`rel`, `relRaw`, `dist`, `speed`, `hpa`, `gpsAlt`, `vacc`, `hacc`, `dem`). Se re-importa sin pérdida.
@@ -173,7 +192,7 @@ Release usa R8 (minify + shrink): ~1,5 MB.
 - **GeoJSON** (RFC 7946): `LineString` 3D `[lon, lat, altura_rel]` con arrays por muestra en
   `properties` + dos `Point` (mínimo y máximo).
 
-## 9. Créditos
+## 10. Créditos
 - [three.js](https://threejs.org) r170 — MIT (`assets/viewer/lib/THREE_LICENSE.txt`).
 - Teselas © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). La política de uso de
   tile.openstreetmap.org no admite uso intensivo: para una distribución masiva, cambiá

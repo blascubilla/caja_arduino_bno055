@@ -18,6 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
+import com.geocota3d.GeoCotaApp
+import com.geocota3d.map.TileMath
+import com.geocota3d.map.TileProvider
+import java.io.ByteArrayInputStream
 import java.util.Locale
 
 /** Controla el visor Three.js que corre dentro del WebView. */
@@ -69,6 +73,21 @@ class ViewerBridge(
     }
 }
 
+/** Responde una tesela desde el TileProvider (corre en un hilo de red del WebView). */
+private fun tileResponse(tiles: TileProvider, path: String): WebResourceResponse {
+    val zxy = TileMath.parsePath(path)
+    val bytes = zxy?.let { (z, x, y) -> runCatching { tiles.tile(z, x, y) }.getOrNull() }
+    return if (bytes != null) {
+        WebResourceResponse(
+            TileMath.mimeOf(bytes), null, 200, "OK",
+            mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "max-age=86400"),
+            ByteArrayInputStream(bytes),
+        )
+    } else {
+        WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+    }
+}
+
 /**
  * Visor 3D. Los archivos de assets/viewer se sirven vía WebViewAssetLoader con un origen
  * https virtual (appassets.androidplatform.net): así funcionan los módulos ES de Three.js
@@ -86,8 +105,10 @@ fun Viewer3D(
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
+            val tiles = (ctx.applicationContext as GeoCotaApp).tiles
             val loader = WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(ctx))
+                .addPathHandler("/tiles/") { path -> tileResponse(tiles, path) }
                 .build()
             WebView(ctx).apply {
                 layoutParams = ViewGroup.LayoutParams(
