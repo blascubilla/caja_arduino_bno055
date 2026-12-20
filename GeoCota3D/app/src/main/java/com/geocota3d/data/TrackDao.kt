@@ -27,6 +27,10 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE id = :trackId")
     fun observeTrack(trackId: Long): Flow<TrackEntity?>
 
+    /** Para no importar dos veces el mismo track recibido por WhatsApp/Drive. */
+    @Query("SELECT * FROM tracks WHERE started_at = :startedAt AND sample_count = :count LIMIT 1")
+    suspend fun findSame(startedAt: Long, count: Int): TrackEntity?
+
     @Query("SELECT id FROM tracks WHERE finished = 0")
     suspend fun unfinishedTrackIds(): List<Long>
 

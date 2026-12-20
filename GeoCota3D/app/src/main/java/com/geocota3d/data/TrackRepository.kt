@@ -12,15 +12,24 @@ class TrackRepository(private val dao: TrackDao) {
     suspend fun getTrack(id: Long) = dao.getTrack(id)
     suspend fun getSamples(id: Long) = dao.getSamples(id)
 
-    suspend fun createTrack(name: String, startedAt: Long, source: AltitudeSource, basePressureHpa: Double?): Long =
+    suspend fun createTrack(
+        name: String,
+        startedAt: Long,
+        source: AltitudeSource,
+        basePressureHpa: Double?,
+        author: String?,
+    ): Long =
         dao.insertTrack(
             TrackEntity(
                 name = name,
                 startedAt = startedAt,
                 altitudeSource = source,
                 basePressureHpa = basePressureHpa,
+                author = author,
             )
         )
+
+    suspend fun findSame(startedAt: Long, sampleCount: Int) = dao.findSame(startedAt, sampleCount)
 
     suspend fun appendSample(sample: SampleEntity) {
         dao.insertSample(sample)

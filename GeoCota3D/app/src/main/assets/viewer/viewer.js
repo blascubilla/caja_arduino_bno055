@@ -202,6 +202,7 @@ function buildTracks() {
     const n = pts.length;
     if (n === 0) return;
     const primary = t.role !== 'secondary';
+    const zone = t.role === 'zone';     // mapa de zona: a color, sin pines propios
 
     const wallPos = new Float32Array(n * 6), wallCol = new Float32Array(n * 6);
     const ribPos = new Float32Array(n * 6), ribCol = new Float32Array(n * 6);
@@ -259,7 +260,7 @@ function buildTracks() {
       world.add(line);
     }
 
-    if (primary) {
+    if (primary && !zone) {
       const mi = t.minIndex, ma = t.maxIndex;
       if (mi >= 0 && mi < n) {
         const [x, z] = pts[mi];
@@ -279,7 +280,9 @@ function buildTracks() {
 
   (p.critical || []).forEach((c) => {
     const [x, z] = project(c.lat, c.lon);
-    world.add(makePin(x, z, yOf(c.h), 0xff7b00, '⚠ ' + (c.label || fmtH(c.h))));
+    const color = (typeof c.color === 'number') ? c.color : 0xff7b00;
+    const text = (typeof c.color === 'number') ? (c.label || fmtH(c.h)) : '⚠ ' + (c.label || fmtH(c.h));
+    world.add(makePin(x, z, yOf(c.h), color, text));
   });
 
   emptyEl.style.display = p.tracks.some((t) => t.points.length > 0) ? 'none' : 'flex';

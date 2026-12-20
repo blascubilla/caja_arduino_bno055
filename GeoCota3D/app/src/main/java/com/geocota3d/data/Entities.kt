@@ -27,6 +27,8 @@ data class TrackEntity(
     /** Corrección de cierre de bucle aplicada (m que se repartieron). */
     @ColumnInfo(name = "loop_closure_m") val loopClosureM: Double? = null,
     @ColumnInfo(name = "finished") val finished: Boolean = false,
+    /** Quién grabó el track (nombre configurado en Ajustes; viaja en GPX/GeoJSON). */
+    @ColumnInfo(name = "author") val author: String? = null,
 )
 
 @Entity(

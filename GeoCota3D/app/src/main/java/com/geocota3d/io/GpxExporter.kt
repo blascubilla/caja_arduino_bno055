@@ -26,7 +26,9 @@ object GpxExporter {
                 """xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">"""
         )
         w.newLine()
-        w.write("  <metadata><name>${esc(track.name)}</name><time>${iso(track.startedAt)}</time>")
+        w.write("  <metadata><name>${esc(track.name)}</name>")
+        track.author?.let { w.write("<author><name>${esc(it)}</name></author>") }
+        w.write("<time>${iso(track.startedAt)}</time>")
         w.write("<extensions><gc:source>${track.altitudeSource.name}</gc:source>")
         track.basePressureHpa?.let { w.write("<gc:baseHpa>${fmt(it, 3)}</gc:baseHpa>") }
         track.loopClosureM?.let { w.write("<gc:loopClosure>${fmt(it, 3)}</gc:loopClosure>") }

@@ -13,7 +13,12 @@ class ViewerTrack(
     val points: List<LivePoint>,
     val secondary: Boolean = false,
     val zeroIndex: Int = 0,
+    /** Modo "mapa de zona": a color, sin pines propios de MÍN/MÁX/0 m. */
+    val zone: Boolean = false,
 )
+
+/** Marcador libre en el visor (puntos bajos de la zona, etc.). */
+class ViewerMarker(val lat: Double, val lon: Double, val h: Double, val label: String, val color: Int)
 
 object ViewerPayload {
     /**
@@ -38,6 +43,7 @@ object ViewerPayload {
         showMap: Boolean,
         keepCamera: Boolean,
         critical: List<CriticalSegment> = emptyList(),
+        markers: List<ViewerMarker> = emptyList(),
     ): String {
         val all = tracks.flatMap { it.points }
         val origin = tracks.firstOrNull { it.points.isNotEmpty() }?.points?.first()
@@ -57,7 +63,7 @@ object ViewerPayload {
             jt.put(
                 JSONObject()
                     .put("name", t.name)
-                    .put("role", if (t.secondary) "secondary" else "primary")
+                    .put("role", if (t.zone) "zone" else if (t.secondary) "secondary" else "primary")
                     .put("points", pts)
                     .put("minIndex", mi)
                     .put("maxIndex", ma)
@@ -69,6 +75,12 @@ object ViewerPayload {
             jc.put(
                 JSONObject().put("lat", c.lat).put("lon", c.lon).put("h", r3(c.minHeightM))
                     .put("label", "Crítico " + String.format(java.util.Locale.US, "%+.1f m", c.minHeightM))
+            )
+        }
+        markers.forEach { m ->
+            jc.put(
+                JSONObject().put("lat", m.lat).put("lon", m.lon).put("h", r3(m.h))
+                    .put("label", m.label).put("color", m.color and 0xFFFFFF)
             )
         }
         return JSONObject()

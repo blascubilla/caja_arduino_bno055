@@ -14,6 +14,7 @@ object GpxImporter {
 
         val points = ArrayList<RawPoint>()
         var name: String? = null
+        var author: String? = null
         var source: AltitudeSource? = null
         var baseHpa: Double? = null
         var current: RawPoint? = null
@@ -53,6 +54,7 @@ object GpxImporter {
                             }
                         } else {
                             when {
+                                tag == "name" && path.contains("author") -> author = text
                                 tag == "name" && name == null -> name = text
                                 tag == "source" -> source = runCatching { AltitudeSource.valueOf(text) }.getOrNull()
                                 tag == "baseHpa" -> baseHpa = text.toDoubleOrNull()
@@ -78,6 +80,7 @@ object GpxImporter {
             source = if (hasRel) (source ?: AltitudeSource.IMPORTED) else AltitudeSource.IMPORTED,
             basePressureHpa = baseHpa,
             samples = samples,
+            author = author,
         )
     }
 

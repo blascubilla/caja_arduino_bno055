@@ -184,15 +184,38 @@ este visor. Para un `.mbtiles` de tu zona sin descargar masivamente del servidor
 cargar el extracto de Paraguay de Geofabrik (shapefile), dar estilo y usar
 *Procesos › Generar teselas XYZ (MBTiles)* sobre el área de tus recorridos.
 
-## 9. Formatos
+## 9. Mapear entre varias personas
 
-- **GPX 1.1**: `<ele>` = altitud GNSS cruda; datos propios en `<extensions>` con el espacio de nombres
+Sin servidor ni cuentas: los tracks viajan como GPX completo (con altura relativa, presión y autor).
+
+1. Cada persona pone su nombre en **Ajustes › Tu nombre**.
+2. Para enviar: en el visor, **⋮ › Compartir**; o en el Historial mantené presionado para elegir
+   varios y tocá **Compartir**. Sale el menú de Android (WhatsApp, Telegram, Gmail, Drive…).
+3. Para recibir: tocá el archivo en WhatsApp/Drive › **Abrir con GeoCota 3D**, o desde otra app
+   **Compartir › GeoCota 3D**. Se importa solo y no se duplica si ya estaba.
+   También: Historial › **+** permite elegir varios archivos a la vez (p. ej. de una carpeta de Drive).
+4. En el Historial elegí 2 o más tracks › **Mapa de zona**.
+
+**Mapa de zona** (`compare/ZoneAligner.kt`): cada recorrido tiene su propio 0 m y cada teléfono su
+propio barómetro, así que no se pueden sumar las alturas así nomás. Se toma como referencia el
+track más largo y se le van encadenando los demás por las **calles que comparten** (radio 30 m),
+corrigiendo la diferencia de alturas. Muestra todo con una escala de color común, los 8 puntos más
+bajos de la zona y cuántos recorridos pasaron por cada uno ("✔ confirmado" si son 2 o más).
+Un track que no cruza ninguna calle del resto queda afuera: conviene que todos pasen al menos
+por un punto común (por ejemplo, salir de la misma casa).
+
+**Carpeta compartida de Google Drive** como "nube" casera: cada uno comparte sus tracks a la misma
+carpeta de Drive; el que arma el mapa importa desde Historial › + eligiendo todos los archivos.
+
+## 10. Formatos
+
+- **GPX 1.1**: `<metadata><author>` = quien grabó; `<ele>` = altitud GNSS cruda; datos propios en `<extensions>` con el espacio de nombres
   `gc:` (`rel`, `relRaw`, `dist`, `speed`, `hpa`, `gpsAlt`, `vacc`, `hacc`, `dem`). Se re-importa sin pérdida.
   Un GPX de otra app se importa usando `ele − ele₀` suavizado.
 - **GeoJSON** (RFC 7946): `LineString` 3D `[lon, lat, altura_rel]` con arrays por muestra en
   `properties` + dos `Point` (mínimo y máximo).
 
-## 10. Créditos
+## 11. Créditos
 - [three.js](https://threejs.org) r170 — MIT (`assets/viewer/lib/THREE_LICENSE.txt`).
 - Teselas © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). La política de uso de
   tile.openstreetmap.org no admite uso intensivo: para una distribución masiva, cambiá

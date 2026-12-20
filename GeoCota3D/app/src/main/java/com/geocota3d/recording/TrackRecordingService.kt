@@ -296,8 +296,9 @@ class TrackRecordingService : LifecycleService() {
     private fun createTrack(eng: AltitudeFusionEngine) {
         creatingTrack = true
         val name = "Track " + SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
+        val author = app.settings.state.value.userName.trim().ifBlank { null }
         lifecycleScope.launch(dbDispatcher) {
-            val id = app.repository.createTrack(name, System.currentTimeMillis(), eng.source, eng.basePressureHpa)
+            val id = app.repository.createTrack(name, System.currentTimeMillis(), eng.source, eng.basePressureHpa, author)
             handler.post {
                 trackId = id
                 creatingTrack = false

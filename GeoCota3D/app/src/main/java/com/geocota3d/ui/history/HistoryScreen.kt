@@ -1,7 +1,6 @@
 package com.geocota3d.ui.history
 
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -45,19 +44,24 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.geocota3d.GeoCotaApp
 import com.geocota3d.data.TrackEntity
-import com.geocota3d.io.GeoJsonImporter
-import com.geocota3d.io.GpxImporter
+import com.geocota3d.io.ImportOutcome
+import com.geocota3d.io.TrackImporter
+import com.geocota3d.io.TrackSharer
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Share
 import com.geocota3d.ui.Fmt
 import com.geocota3d.ui.theme.Palette
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.BufferedInputStream
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun HistoryScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, onCompare: (Long, Long) -> Unit) {
+fun HistoryScreen(
+    onBack: () -> Unit,
+    onOpen: (Long) -> Unit,
+    onCompare: (Long, Long) -> Unit,
+    onZone: (List<Long>) -> Unit,
+) {
     val context = LocalContext.current
     val repo = (context.applicationContext as GeoCotaApp).repository
     val tracks by remember { repo.observeTracks() }.collectAsStateWithLifecycle(emptyList())
@@ -65,43 +69,17 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, onCompare: (Long, 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    val name = displayName(context, uri) ?: "Importado"
-                    val base = name.substringBeforeLast('.')
-                    val imported = context.contentResolver.openInputStream(uri)?.use { raw ->
-                        val input = BufferedInputStream(raw)
-                        input.mark(64)
-                        val head = ByteArray(64)
-                        val n = input.read(head)
-                        input.reset()
-                        val text = String(head, 0, maxOf(n, 0), Charsets.UTF_8).trimStart('\uFEFF', ' ', '\n', '\r', '\t')
-                        if (text.startsWith("{")) GeoJsonImporter.read(input, base) else GpxImporter.read(input, base)
-                    } ?: error("No se pudo abrir el archivo")
-                    repo.importTrack(
-                        TrackEntity(
-                            name = imported.name,
-                            startedAt = imported.startedAt,
-                            endedAt = imported.samples.last().timestamp,
-                            altitudeSource = imported.source,
-                            basePressureHpa = imported.basePressureHpa,
-                            refLat = imported.samples.first().lat,
-                            refLon = imported.samples.first().lon,
-                        ),
-                        imported.samples,
-                    ) to imported.samples.size
-                }
-            }
-            result.fold(
-                { (id, n) ->
-                    val r = snackbar.showSnackbar("Importados $n puntos", actionLabel = "Abrir")
-                    if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onOpen(id)
-                },
-                { snackbar.showSnackbar("No se pudo importar: ${it.message}") },
+            val res = TrackImporter.importAll(context, repo, uris)
+            val ok = res.filterIsInstance<ImportOutcome.Imported>()
+            val r = snackbar.showSnackbar(
+                TrackImporter.summary(res).lineSequence().first(),
+                actionLabel = if (ok.size == 1) "Abrir" else null,
+                withDismissAction = true,
             )
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onOpen(ok.first().trackId)
         }
     }
 
@@ -113,19 +91,39 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, onCompare: (Long, 
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
                 },
                 actions = {
-                    IconButton(onClick = { importLauncher.launch(arrayOf("*/*")) }) {
-                        Icon(Icons.Default.Add, "Importar GPX / GeoJSON")
+                    if (selection.isNotEmpty()) {
+                        IconButton(onClick = {
+                            val ids = selection.toList()
+                            scope.launch { TrackSharer.share(context, repo, ids) }
+                        }) { Icon(Icons.Default.Share, "Compartir seleccionados") }
+                        IconButton(onClick = { selection.clear() }) { Icon(Icons.Default.Close, "Quitar selección") }
+                    } else {
+                        IconButton(onClick = { importLauncher.launch(arrayOf("*/*")) }) {
+                            Icon(Icons.Default.Add, "Importar GPX / GeoJSON")
+                        }
                     }
                 },
             )
         },
         floatingActionButton = {
-            if (selection.size == 2) {
-                ExtendedFloatingActionButton(onClick = {
-                    val (a, b) = selection.toList()
-                    selection.clear()
-                    onCompare(a, b)
-                }) { Text("Comparar 2 tracks") }
+            if (selection.size >= 2) {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (selection.size == 2) {
+                        ExtendedFloatingActionButton(
+                            onClick = {
+                                val (a, b) = selection.toList()
+                                selection.clear()
+                                onCompare(a, b)
+                            },
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) { Text("Comparar 2") }
+                    }
+                    ExtendedFloatingActionButton(onClick = {
+                        val ids = selection.toList()
+                        selection.clear()
+                        onZone(ids)
+                    }) { Text("Mapa de zona (${selection.size})") }
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -141,7 +139,7 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, onCompare: (Long, 
         }
         Column(Modifier.padding(pad)) {
             Text(
-                "Tocá para abrir · mantené presionado para elegir 2 y compararlos",
+                "Tocá para abrir · mantené presionado para elegir varios: compartir, comparar o armar un mapa de zona",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -166,10 +164,7 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, onCompare: (Long, 
 }
 
 private fun toggle(sel: MutableList<Long>, id: Long) {
-    if (id in sel) sel.remove(id) else {
-        if (sel.size >= 2) sel.removeAt(0)
-        sel.add(id)
-    }
+    if (id in sel) sel.remove(id) else sel.add(id)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -190,6 +185,9 @@ private fun TrackRow(t: TrackEntity, selected: Boolean, onClick: () -> Unit, onL
             )
             Column(Modifier.weight(1f)) {
                 Text(t.name, style = MaterialTheme.typography.titleSmall)
+                t.author?.let {
+                    Text("grabado por $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
                 Text(
                     "${Fmt.date(t.startedAt)} · ${Fmt.distance(t.distanceM)} · ${t.sampleCount} pts · ${Fmt.source(t.altitudeSource)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -208,8 +206,3 @@ private fun TrackRow(t: TrackEntity, selected: Boolean, onClick: () -> Unit, onL
         }
     }
 }
-
-private fun displayName(context: android.content.Context, uri: Uri): String? =
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-        if (c.moveToFirst()) c.getString(0) else null
-    }

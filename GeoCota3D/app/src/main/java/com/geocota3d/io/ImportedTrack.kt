@@ -12,6 +12,7 @@ data class ImportedTrack(
     val source: AltitudeSource,
     val basePressureHpa: Double?,
     val samples: List<SampleEntity>,
+    val author: String? = null,
 )
 
 /** Punto leído de un archivo antes de normalizar. */

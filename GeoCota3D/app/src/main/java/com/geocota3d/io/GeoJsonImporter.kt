@@ -45,6 +45,7 @@ object GeoJsonImporter {
             source = source,
             basePressureHpa = props?.optDouble("base_pressure_hpa")?.takeUnless { it.isNaN() },
             samples = samples,
+            author = props?.optString("author")?.takeIf { it.isNotBlank() && it != "null" },
         )
     }
 

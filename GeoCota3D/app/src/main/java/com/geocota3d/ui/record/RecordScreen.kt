@@ -36,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -390,6 +391,15 @@ private fun SettingsDialog(
         title = { Text("Ajustes") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                var name by remember { mutableStateOf(s.userName) }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { v -> name = v; store.update { it.copy(userName = v.take(40)) } },
+                    label = { Text("Tu nombre") },
+                    supportingText = { Text("Se guarda en tus tracks y se ve cuando los compartís") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 SwitchRow(
                     "Cierre de bucle automático",
                     "Si terminás a < 60 m del inicio, reparte el error final (deriva por clima).",

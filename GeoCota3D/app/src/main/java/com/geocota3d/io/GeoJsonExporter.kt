@@ -39,6 +39,7 @@ object GeoJsonExporter {
                 "properties", JSONObject()
                     .put("app", "GeoCota3D")
                     .put("name", track.name)
+                    .put("author", track.author ?: JSONObject.NULL)
                     .put("altitude_source", track.altitudeSource.name)
                     .put("altitude_reference", "relativa al punto 0 (m)")
                     .put("started_at", GpxExporter.iso(track.startedAt))

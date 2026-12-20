@@ -153,6 +153,10 @@ fun ViewerScreen(trackId: Long, onBack: () -> Unit, onCompare: (Long, Long) -> U
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Más") }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         val base = fileBase(track)
+                        DropdownMenuItem(text = { Text("Compartir (WhatsApp, Drive…)") }, onClick = {
+                            menuOpen = false
+                            scope.launch { com.geocota3d.io.TrackSharer.share(context, repo, listOf(trackId)) }
+                        })
                         DropdownMenuItem(text = { Text("Exportar GPX") }, onClick = {
                             menuOpen = false; gpxLauncher.launch("$base.gpx")
                         })

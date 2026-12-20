@@ -16,6 +16,8 @@ data class Settings(
     val autoLoopClosure: Boolean = true,
     /** Exageración vertical por defecto del visor. */
     val defaultExaggeration: Float = 5f,
+    /** Nombre de quien graba: se guarda en cada track y viaja al compartir. */
+    val userName: String = "",
 )
 
 class AppSettings(context: Context) {
@@ -29,6 +31,7 @@ class AppSettings(context: Context) {
         showMapTiles = prefs.getBoolean("tiles", true),
         autoLoopClosure = prefs.getBoolean("loop", true),
         defaultExaggeration = prefs.getFloat("exag", 5f),
+        userName = prefs.getString("user", "") ?: "",
     )
 
     fun update(transform: (Settings) -> Settings) {
@@ -39,6 +42,7 @@ class AppSettings(context: Context) {
             .putBoolean("tiles", s.showMapTiles)
             .putBoolean("loop", s.autoLoopClosure)
             .putFloat("exag", s.defaultExaggeration)
+            .putString("user", s.userName)
             .apply()
         _state.value = s
     }
