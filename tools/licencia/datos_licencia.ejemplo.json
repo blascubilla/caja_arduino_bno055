@@ -1,0 +1,9 @@
+{
+  "titular": "Nombre Apellido (Cargo)",
+  "entidad": "Naviera Ejemplo",
+  "buque": "BM Ejemplo",
+  "permiso": "EMBARQUE.BL.SCAN.01",
+  "disco_modelo": "SCSI: NVMe EJEMPLO 1000",
+  "disco_serial": "0000_0000_0000_0000_0011_2233_4455_6677",
+  "disco_plist": "-1"
+}

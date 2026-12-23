@@ -1,0 +1,6 @@
+# Clave privada, datos del titular y licencias emitidas: nunca al repositorio
+license_private*.pem
+datos_licencia.json
+*.upd
+__pycache__/
+.pytest_cache/
