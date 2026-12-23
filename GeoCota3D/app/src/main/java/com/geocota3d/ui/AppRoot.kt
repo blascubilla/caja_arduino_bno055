@@ -10,6 +10,7 @@ import com.geocota3d.ui.history.HistoryScreen
 import com.geocota3d.ui.record.RecordScreen
 import com.geocota3d.ui.viewer.ViewerScreen
 import com.geocota3d.ui.zone.ZoneScreen
+import com.geocota3d.ui.nautical.NauticalScreen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -29,7 +30,8 @@ import com.geocota3d.io.TrackImporter
 sealed interface Screen {
     data object Record : Screen
     data object History : Screen
-    data class Viewer(val trackId: Long) : Screen
+    data class Viewer(val trackId: Long, val nautical: Boolean = false) : Screen
+    data object Nautical : Screen
     data class Compare(val a: Long, val b: Long) : Screen
     data class Zone(val ids: List<Long>) : Screen
 }
@@ -37,7 +39,8 @@ sealed interface Screen {
 private fun encode(s: Screen): String = when (s) {
     Screen.Record -> "R"
     Screen.History -> "H"
-    is Screen.Viewer -> "V:${s.trackId}"
+    is Screen.Viewer -> "V:${s.trackId}" + if (s.nautical) ":n" else ""
+    Screen.Nautical -> "N"
     is Screen.Compare -> "C:${s.a}:${s.b}"
     is Screen.Zone -> "Z:" + s.ids.joinToString(",")
 }
@@ -46,7 +49,8 @@ private fun decode(s: String): Screen {
     val p = s.split(':')
     return when (p[0]) {
         "H" -> Screen.History
-        "V" -> Screen.Viewer(p[1].toLong())
+        "V" -> Screen.Viewer(p[1].toLong(), p.getOrNull(2) == "n")
+        "N" -> Screen.Nautical
         "C" -> Screen.Compare(p[1].toLong(), p[2].toLong())
         "Z" -> Screen.Zone(p[1].split(',').map { it.toLong() })
         else -> Screen.Record
@@ -80,6 +84,7 @@ fun AppRoot() {
     when (val top = stack.last()) {
         Screen.Record -> RecordScreen(
             onOpenHistory = { push(Screen.History) },
+            onOpenNautical = { push(Screen.Nautical) },
             onOpenTrack = { push(Screen.Viewer(it)) },
         )
         Screen.History -> HistoryScreen(
@@ -92,7 +97,9 @@ fun AppRoot() {
             trackId = top.trackId,
             onBack = ::pop,
             onCompare = { a, b -> push(Screen.Compare(a, b)) },
+            nautical = top.nautical,
         )
+        Screen.Nautical -> NauticalScreen(onBack = ::pop, onOpenTrack = { push(Screen.Viewer(it, nautical = true)) })
         is Screen.Compare -> CompareScreen(top.a, top.b, onBack = ::pop)
         is Screen.Zone -> ZoneScreen(top.ids, onBack = ::pop, onOpenTrack = { push(Screen.Viewer(it)) })
     }

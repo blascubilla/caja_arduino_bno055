@@ -85,7 +85,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecordScreen(onOpenHistory: () -> Unit, onOpenTrack: (Long) -> Unit) {
+fun RecordScreen(onOpenHistory: () -> Unit, onOpenTrack: (Long) -> Unit, onOpenNautical: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as GeoCotaApp
     val rec by RecordingStore.state.collectAsStateWithLifecycle()
@@ -145,6 +145,7 @@ fun RecordScreen(onOpenHistory: () -> Unit, onOpenTrack: (Long) -> Unit) {
             TopAppBar(
                 title = { Text("GeoCota 3D") },
                 actions = {
+                    TextButton(onClick = onOpenNautical) { Text("⚓ Carta") }
                     IconButton(onClick = { showLimits = true }) { Icon(Icons.Default.Info, "Precisión y limitaciones") }
                     IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, "Ajustes") }
                     IconButton(onClick = onOpenHistory) { Icon(Icons.AutoMirrored.Filled.List, "Historial") }

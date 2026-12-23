@@ -539,10 +539,12 @@ window.GeoCota = {
   load(payload) {
     const firstLoad = !state.payload;
     const prevOrigin = state.payload && state.payload.origin;
+    const prevTiles = state.payload && state.payload.tileUrl;
     state.payload = payload;
     if (payload.exaggeration) state.exaggeration = payload.exaggeration;
     if (typeof payload.showMap === 'boolean') state.showMap = payload.showMap;
-    if (prevOrigin && (prevOrigin.lat !== payload.origin.lat || prevOrigin.lon !== payload.origin.lon)) {
+    if (prevOrigin && (prevOrigin.lat !== payload.origin.lat || prevOrigin.lon !== payload.origin.lon ||
+        prevTiles !== payload.tileUrl)) {
       // Cambió el origen de proyección: el mapa cargado ya no está alineado.
       if (state.map.mesh) { ground.remove(state.map.mesh); state.map.mesh = null; }
       state.map.latLonBox = null;

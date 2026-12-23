@@ -88,6 +88,18 @@ private fun tileResponse(tiles: TileProvider, path: String): WebResourceResponse
     }
 }
 
+/** Tesela de carta náutica dibujada con Mapsforge a partir de los .map importados. */
+private fun chartResponse(app: GeoCotaApp, path: String): WebResourceResponse {
+    val bytes = TileMath.parsePath(path)?.let { (z, x, y) ->
+        runCatching { app.chartRenderer.tile(z, x, y) }.getOrNull()
+    }
+    return if (bytes != null) {
+        WebResourceResponse("image/png", null, 200, "OK", mapOf("Access-Control-Allow-Origin" to "*"), ByteArrayInputStream(bytes))
+    } else {
+        WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+    }
+}
+
 /**
  * Visor 3D. Los archivos de assets/viewer se sirven vía WebViewAssetLoader con un origen
  * https virtual (appassets.androidplatform.net): así funcionan los módulos ES de Three.js
@@ -109,6 +121,7 @@ fun Viewer3D(
             val loader = WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(ctx))
                 .addPathHandler("/tiles/") { path -> tileResponse(tiles, path) }
+                .addPathHandler("/charts/") { path -> chartResponse(ctx.applicationContext as GeoCotaApp, path) }
                 .build()
             WebView(ctx).apply {
                 layoutParams = ViewGroup.LayoutParams(

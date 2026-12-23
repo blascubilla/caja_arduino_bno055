@@ -34,6 +34,60 @@ internal data class RawPoint(
 
 internal object ImportNormalizer {
 
+    /**
+     * Separa en viajes un archivo que junta varios recorridos (p. ej. OpenCPN exporta todo el
+     * historial en un solo segmento): corta donde la hora retrocede, hay una pausa larga o un
+     * salto de posición imposible entre dos puntos seguidos.
+     */
+    fun splitTrips(
+        points: List<RawPoint>,
+        maxGapMs: Long = 3 * 3600_000L,
+        maxJumpM: Double = 2000.0,
+        minPoints: Int = 30,
+    ): List<List<RawPoint>> {
+        if (points.isEmpty()) return emptyList()
+        val trips = ArrayList<MutableList<RawPoint>>()
+        var cur = mutableListOf(points.first())
+        for (k in 1 until points.size) {
+            val a = points[k - 1]
+            val b = points[k]
+            val ta = a.time
+            val tb = b.time
+            val timeBreak = ta != null && tb != null && (tb < ta || tb - ta > maxGapMs)
+            val jump = com.geocota3d.geo.GeoMath.haversine(a.lat, a.lon, b.lat, b.lon) > maxJumpM
+            if (timeBreak || jump) {
+                trips.add(cur)
+                cur = mutableListOf()
+            }
+            cur.add(b)
+        }
+        trips.add(cur)
+        val kept = trips.filter { it.size >= minPoints }
+        return kept.ifEmpty { listOf(trips.maxBy { it.size }) }
+    }
+
+    /**
+     * Simplifica un recorrido muy denso para que el visor 3D siga fluido: deja como máximo
+     * [maxPoints] puntos, separados al menos [minSpacingM] (conserva primero y último).
+     */
+    fun decimate(points: List<RawPoint>, maxPoints: Int = 8000, minSpacingM: Double = 15.0): List<RawPoint> {
+        if (points.size <= 2) return points
+        var total = 0.0
+        for (k in 1 until points.size) {
+            total += com.geocota3d.geo.GeoMath.haversine(points[k - 1].lat, points[k - 1].lon, points[k].lat, points[k].lon)
+        }
+        val spacing = maxOf(minSpacingM, total / maxPoints)
+        val out = ArrayList<RawPoint>()
+        out.add(points.first())
+        var acc = 0.0
+        for (k in 1 until points.size - 1) {
+            acc += com.geocota3d.geo.GeoMath.haversine(points[k - 1].lat, points[k - 1].lon, points[k].lat, points[k].lon)
+            if (acc >= spacing) { out.add(points[k]); acc = 0.0 }
+        }
+        out.add(points.last())
+        return out
+    }
+
     fun parseTime(s: String): Long? = runCatching { Instant.parse(s).toEpochMilli() }
         .recoverCatching { OffsetDateTime.parse(s).toInstant().toEpochMilli() }
         .getOrNull()

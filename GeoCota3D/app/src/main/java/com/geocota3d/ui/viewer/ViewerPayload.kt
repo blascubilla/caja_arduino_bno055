@@ -27,6 +27,8 @@ object ViewerPayload {
      */
     const val OSM_TILES = "https://appassets.androidplatform.net/tiles/{z}/{x}/{y}.png"
     const val OSM_ATTRIBUTION = "© OpenStreetMap contributors"
+    const val CHART_TILES = "https://appassets.androidplatform.net/charts/{z}/{x}/{y}.png"
+    const val CHART_ATTRIBUTION = "Carta náutica (archivos .map) · datos © OpenStreetMap contributors"
 
     fun fromSamples(samples: List<SampleEntity>, offset: Double = 0.0): List<LivePoint> =
         samples.map { LivePoint(it.lat, it.lon, it.altitudeRelM + offset, it.distanceM) }
@@ -44,6 +46,8 @@ object ViewerPayload {
         keepCamera: Boolean,
         critical: List<CriticalSegment> = emptyList(),
         markers: List<ViewerMarker> = emptyList(),
+        tileUrl: String = OSM_TILES,
+        attribution: String = OSM_ATTRIBUTION,
     ): String {
         val all = tracks.flatMap { it.points }
         val origin = tracks.firstOrNull { it.points.isNotEmpty() }?.points?.first()
@@ -88,8 +92,8 @@ object ViewerPayload {
             .put("exaggeration", exaggeration.toDouble())
             .put("showMap", showMap)
             .put("keepCamera", keepCamera)
-            .put("tileUrl", OSM_TILES)
-            .put("attribution", OSM_ATTRIBUTION)
+            .put("tileUrl", tileUrl)
+            .put("attribution", attribution)
             .put("scale", JSONObject().put("min", r3(min)).put("max", r3(max)))
             .put("tracks", jt)
             .put("critical", jc)

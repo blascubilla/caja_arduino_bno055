@@ -53,6 +53,7 @@ GeoCota3D/
         │       │   └── NotificationHelper.kt     notificación persistente con Pausar/Finalizar
         │       ├── data/       Entities.kt, TrackDao.kt, AppDatabase.kt, TrackRepository.kt
         │       ├── io/         GpxExporter/Importer, GeoJsonExporter/Importer, ImportedTrack.kt
+        │       ├── charts/     ChartStore, ChartRenderer (Mapsforge), Soundings, ChartFiles
         │       ├── map/        TileProvider.kt (MBTiles + caché offline + OSM), TileMath.kt
         │       ├── dem/        DemClient.kt (OpenTopoData SRTM 30 m, opcional, online)
         │       ├── compare/    TrackComparator.kt (alineación + tramos críticos recurrentes)
@@ -207,7 +208,27 @@ por un punto común (por ejemplo, salir de la misma casa).
 **Carpeta compartida de Google Drive** como "nube" casera: cada uno comparte sus tracks a la misma
 carpeta de Drive; el que arma el mapa importa desde Historial › + eligiendo todos los archivos.
 
-## 10. Formatos
+## 10. Carta náutica (mapas Mapsforge `.map`)
+
+Botón **⚓ Carta** en la pantalla principal.
+
+- **Cartas:** se importan archivos Mapsforge `.map` sueltos o un `.zip` que los contenga
+  (p. ej. el paquete iTrip: `parana_*.map`, `rio_*.map`, `world.map`, sondeos y balizamiento).
+  Se dibujan sin internet con Mapsforge 0.25 y el estilo `assets/charts/nautical.xml`:
+  zonas de profundidad `seapol=water1…7` (claro = menos profundo), costa, ejes de canal,
+  líneas roja/verde, balizas, peligros y sondeos. `world.map` sólo se usa con zoom ≤ 7.
+- **GPX:** **Importar GPX** acepta archivos de otras apps (OpenCPN, Garmin…). Si el archivo junta
+  varios recorridos (OpenCPN suele exportar todo el historial en un segmento), se separa en
+  viajes donde la hora retrocede, hay una pausa de más de 3 h o un salto de más de 2 km, y cada
+  viaje se simplifica a 8000 puntos como máximo.
+- **Altura del track:** selector *Relativa / Elevación / Prof. carta*. En la carta se usa la
+  **elevación**: la `<ele>` del GPX o, si el archivo no la trae, el DEM SRTM 30 m online
+  (botón "obtenerla del DEM"). Sobre ríos anchos el DEM da el nivel aproximado del agua.
+  La profundidad de carta (sondeos interpolados) es opcional y sólo se calcula si se elige.
+
+Las cartas y los GPX del usuario no se versionan en el repositorio.
+
+## 11. Formatos
 
 - **GPX 1.1**: `<metadata><author>` = quien grabó; `<ele>` = altitud GNSS cruda; datos propios en `<extensions>` con el espacio de nombres
   `gc:` (`rel`, `relRaw`, `dist`, `speed`, `hpa`, `gpsAlt`, `vacc`, `hacc`, `dem`). Se re-importa sin pérdida.
@@ -215,9 +236,10 @@ carpeta de Drive; el que arma el mapa importa desde Historial › + eligiendo to
 - **GeoJSON** (RFC 7946): `LineString` 3D `[lon, lat, altura_rel]` con arrays por muestra en
   `properties` + dos `Point` (mínimo y máximo).
 
-## 11. Créditos
+## 12. Créditos
 - [three.js](https://threejs.org) r170 — MIT (`assets/viewer/lib/THREE_LICENSE.txt`).
 - Teselas © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). La política de uso de
   tile.openstreetmap.org no admite uso intensivo: para una distribución masiva, cambiá
   `ViewerPayload.OSM_TILES` por un proveedor propio o con clave.
+- Cartas: [Mapsforge](https://github.com/mapsforge/mapsforge) 0.25 (LGPL-3.0) para leer y dibujar `.map`.
 - DEM: [OpenTopoData](https://www.opentopodata.org) (SRTM 30 m).

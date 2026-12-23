@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Estilo náutico de GeoCota 3D para cartas Mapsforge (iTrip y OSM con seamark).
+  seapol=water1 (menos profundo) … water7 (más profundo): de celeste claro a azul oscuro.
+-->
+<rendertheme xmlns="http://mapsforge.org/renderTheme" version="6"
+    map-background="#F1EEE6" map-background-outside="#DCDCDC">
+
+    <!-- ===================== Agua ===================== -->
+    <rule e="way" k="natural" v="sea" closed="yes"><area fill="#AFD3E6" /></rule>
+    <rule e="way" k="natural" v="nosea" closed="yes"><area fill="#F1EEE6" /></rule>
+    <rule e="way" k="natural" v="water|wetland" closed="yes">
+        <rule e="way" k="natural" v="water" closed="yes"><area fill="#B9DCEC" /></rule>
+        <rule e="way" k="natural" v="wetland" closed="yes"><area fill="#CFE5DA" /></rule>
+    </rule>
+    <rule e="way" k="seapol" v="water1" closed="yes"><area fill="#E4F3FA" /></rule>
+    <rule e="way" k="seapol" v="water2" closed="yes"><area fill="#CCE8F5" /></rule>
+    <rule e="way" k="seapol" v="water3" closed="yes"><area fill="#AFD8EE" /></rule>
+    <rule e="way" k="seapol" v="water4" closed="yes"><area fill="#8EC4E4" /></rule>
+    <rule e="way" k="seapol" v="water5" closed="yes"><area fill="#6CAED8" /></rule>
+    <rule e="way" k="seapol" v="water6" closed="yes"><area fill="#4D94C8" /></rule>
+    <rule e="way" k="seapol" v="water7" closed="yes"><area fill="#337AB5" /></rule>
+    <rule e="way" k="waterway" v="river|canal|stream" zoom-min="11">
+        <line stroke="#9CCCE4" stroke-width="1.2" />
+    </rule>
+
+    <!-- ===================== Tierra ===================== -->
+    <rule e="way" k="landuse" v="residential" closed="yes" zoom-min="12"><area fill="#E9E5DD" /></rule>
+    <rule e="way" k="landuse" v="industrial|military" closed="yes" zoom-min="12"><area fill="#E5DCE3" /></rule>
+    <rule e="way" k="landuse" v="grass|recreation_ground|greenfield|farmland" closed="yes" zoom-min="12"><area fill="#DCEBC8" /></rule>
+    <rule e="way" k="landuse" v="forest|cemetery" closed="yes" zoom-min="11"><area fill="#C6DFB0" /></rule>
+    <rule e="way" k="natural" v="wood|scrub" closed="yes" zoom-min="11"><area fill="#C6DFB0" /></rule>
+    <rule e="way" k="natural" v="beach" closed="yes" zoom-min="12"><area fill="#F4E6BF" /></rule>
+    <rule e="way" k="leisure" v="park|garden|pitch|playground|sports_centre|track" closed="yes" zoom-min="13"><area fill="#D2EAB8" /></rule>
+    <rule e="way" k="building" v="*" closed="yes" zoom-min="15"><area fill="#D8CFC6" stroke="#C4B9AE" stroke-width="0.3" /></rule>
+    <rule e="way" k="man_made" v="pier" zoom-min="13"><line stroke="#8A8A8A" stroke-width="2" /></rule>
+
+    <!-- ===================== Calles ===================== -->
+    <rule e="way" k="highway" v="motorway|trunk|motorway_link|trunk_link" zoom-min="9">
+        <line stroke="#E9A85C" stroke-width="2.2" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="primary|primary_link" zoom-min="10">
+        <line stroke="#F3CE7E" stroke-width="1.8" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="secondary|secondary_link|tertiary" zoom-min="12">
+        <line stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="residential|unclassified|living_street|service|pedestrian" zoom-min="14">
+        <line stroke="#FFFFFF" stroke-width="1.1" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="track|path|footway|cycleway|steps" zoom-min="15">
+        <line stroke="#B59B7C" stroke-width="0.6" stroke-dasharray="4,3" />
+    </rule>
+    <rule e="way" k="railway" v="rail" zoom-min="11">
+        <line stroke="#8C8C8C" stroke-width="1.2" stroke-dasharray="6,4" stroke-linecap="butt" />
+    </rule>
+    <rule e="way" k="highway" v="motorway|trunk|primary|secondary" zoom-min="15">
+        <pathText k="name" font-size="10" fill="#333333" stroke="#FFFFFF" stroke-width="2" />
+    </rule>
+
+    <!-- ===================== Líneas náuticas ===================== -->
+    <rule e="way" k="sealine" v="costa"><line stroke="#5E6B73" stroke-width="0.9" /></rule>
+    <rule e="way" k="natural" v="coastline"><line stroke="#5E6B73" stroke-width="0.9" /></rule>
+    <rule e="way" k="sealine" v="celeste" zoom-min="11"><line stroke="#3F8FD0" stroke-width="0.7" /></rule>
+    <rule e="way" k="sealine" v="ejes" zoom-min="10">
+        <line stroke="#C2188B" stroke-width="1.1" stroke-dasharray="14,8" stroke-linecap="butt" />
+    </rule>
+    <rule e="way" k="sealine" v="rojo" zoom-min="11"><line stroke="#D7191C" stroke-width="1.3" /></rule>
+    <rule e="way" k="sealine" v="verde" zoom-min="11"><line stroke="#1E9E45" stroke-width="1.3" /></rule>
+    <rule e="way" k="sealine" v="negro" zoom-min="11"><line stroke="#222222" stroke-width="1" /></rule>
+    <rule e="way" k="sealine" v="limites" zoom-min="9">
+        <line stroke="#7D4BA8" stroke-width="1" stroke-dasharray="8,5" stroke-linecap="butt" />
+    </rule>
+    <rule e="way" k="sealine" v="muelles" zoom-min="13"><line stroke="#6B6B6B" stroke-width="2" /></rule>
+    <rule e="way" k="sealine" v="cable_sub|gasoducto" zoom-min="11">
+        <line stroke="#B8543A" stroke-width="0.9" stroke-dasharray="3,4" stroke-linecap="butt" />
+    </rule>
+    <rule e="way" k="bridge" v="yes" zoom-min="12"><line stroke="#6E6E6E" stroke-width="2.4" /></rule>
+
+    <!-- ===================== Balizamiento ===================== -->
+    <!-- Cartas OSM (seamark:type…) -->
+    <rule e="node" k="seamark:type" v="buoy_lateral|beacon_lateral" zoom-min="12">
+        <rule e="node" k="seamark:buoy_lateral:colour|seamark:beacon_lateral:colour|seamark:light:colour|seamark:topmark:colour" v="red">
+            <circle radius="3.5" fill="#D7191C" stroke="#FFFFFF" stroke-width="1" scale-radius="true" />
+        </rule>
+        <rule e="node" k="seamark:buoy_lateral:colour|seamark:beacon_lateral:colour|seamark:light:colour|seamark:topmark:colour" v="green">
+            <circle radius="3.5" fill="#1E9E45" stroke="#FFFFFF" stroke-width="1" scale-radius="true" />
+        </rule>
+        <circle radius="2.5" fill="#FF8C00" stroke="#FFFFFF" stroke-width="0.8" scale-radius="true" />
+    </rule>
+    <rule e="node" k="seamark:type" v="light_minor|light_major|light" zoom-min="11">
+        <circle radius="3" fill="#FFD400" stroke="#7A5A00" stroke-width="0.8" scale-radius="true" />
+    </rule>
+    <rule e="node" k="seamark:type" v="wreck|rock|obstruction|buoy_isolated_danger" zoom-min="12">
+        <circle radius="3.5" fill="#111111" stroke="#FF3B30" stroke-width="1.2" scale-radius="true" />
+    </rule>
+    <!-- Balizamiento iTrip (seamark=…) -->
+    <rule e="node" k="seamark" v="wreckd|wrecks|rock|rocka|rockc|obstruction" zoom-min="12">
+        <circle radius="3.5" fill="#111111" stroke="#FF3B30" stroke-width="1.2" scale-radius="true" />
+    </rule>
+    <rule e="node" k="seamark" v="light|tower|pilot" zoom-min="11">
+        <circle radius="3" fill="#FFD400" stroke="#7A5A00" stroke-width="0.8" scale-radius="true" />
+    </rule>
+    <rule e="node" k="seamark" v="anchorage|yachtport|pna" zoom-min="12">
+        <circle radius="3" fill="#7D4BA8" stroke="#FFFFFF" stroke-width="0.8" scale-radius="true" />
+        <caption k="name" dy="-8" font-size="10" fill="#4A2A6A" stroke="#FFFFFF" stroke-width="2" />
+    </rule>
+    <rule e="node" k="seamark" v="*" zoom-min="13">
+        <circle radius="2.5" fill="#FF8C00" stroke="#FFFFFF" stroke-width="0.8" scale-radius="true" />
+    </rule>
+
+    <!-- ===================== Sondeos (profundidad en m) ===================== -->
+    <rule e="node" k="seaval" v="sondeo3" zoom-min="13">
+        <caption k="name" font-size="9" fill="#0E3D6B" stroke="#FFFFFF" stroke-width="1.5" />
+    </rule>
+    <rule e="node" k="seaval" v="sondeo2" zoom-min="14">
+        <caption k="name" font-size="9" fill="#0E3D6B" stroke="#FFFFFF" stroke-width="1.5" />
+    </rule>
+    <rule e="node" k="seaval" v="sondeo1" zoom-min="15">
+        <caption k="name" font-size="9" fill="#0E3D6B" stroke="#FFFFFF" stroke-width="1.5" />
+    </rule>
+
+    <!-- ===================== Lugares ===================== -->
+    <rule e="node" k="place" v="city" zoom-min="8">
+        <caption k="name" font-style="bold" font-size="14" fill="#222222" stroke="#FFFFFF" stroke-width="2.5" />
+    </rule>
+    <rule e="node" k="place" v="town" zoom-min="10">
+        <caption k="name" font-style="bold" font-size="12" fill="#333333" stroke="#FFFFFF" stroke-width="2" />
+    </rule>
+    <rule e="node" k="place" v="village|suburb" zoom-min="13">
+        <caption k="name" font-size="11" fill="#444444" stroke="#FFFFFF" stroke-width="2" />
+    </rule>
+</rendertheme>

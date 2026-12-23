@@ -7,7 +7,13 @@ import java.io.InputStream
 
 object GpxImporter {
 
-    fun read(input: InputStream, fallbackName: String): ImportedTrack {
+    fun read(input: InputStream, fallbackName: String): ImportedTrack = readAll(input, fallbackName).first()
+
+    /**
+     * Lee un GPX. Si es de GeoCota se devuelve tal cual (un track). Si viene de otra app
+     * (OpenCPN, Garmin…) se separa en viajes y se simplifica cada uno.
+     */
+    fun readAll(input: InputStream, fallbackName: String): List<ImportedTrack> {
         val parser = Xml.newPullParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
         parser.setInput(input, null)
@@ -73,15 +79,24 @@ object GpxImporter {
             }
             event = parser.next()
         }
-        val (samples, hasRel) = ImportNormalizer.toSamples(points)
-        return ImportedTrack(
-            name = name ?: fallbackName,
-            startedAt = samples.first().timestamp,
-            source = if (hasRel) (source ?: AltitudeSource.IMPORTED) else AltitudeSource.IMPORTED,
-            basePressureHpa = baseHpa,
-            samples = samples,
-            author = author,
-        )
+        require(points.isNotEmpty()) { "El archivo no contiene puntos de track" }
+        val isGeoCota = points.all { it.rel != null }
+        val trips = if (isGeoCota) listOf(points)
+        else ImportNormalizer.splitTrips(points).map { ImportNormalizer.decimate(it) }
+        val base = name ?: fallbackName
+        val fmt = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
+        return trips.mapIndexed { k, trip ->
+            val (samples, hasRel) = ImportNormalizer.toSamples(trip)
+            ImportedTrack(
+                name = if (trips.size == 1) base
+                else "$base · ${fmt.format(java.util.Date(samples.first().timestamp))} (${k + 1}/${trips.size})",
+                startedAt = samples.first().timestamp,
+                source = if (hasRel) (source ?: AltitudeSource.IMPORTED) else AltitudeSource.IMPORTED,
+                basePressureHpa = baseHpa,
+                samples = samples,
+                author = author,
+            )
+        }
     }
 
     private fun local(name: String) = name.substringAfter(':')

@@ -20,7 +20,13 @@ import com.geocota3d.geo.ColorRamp
 import com.geocota3d.ui.Fmt
 
 @Composable
-fun HeightLegend(min: Double, max: Double, modifier: Modifier = Modifier) {
+fun HeightLegend(
+    min: Double,
+    max: Double,
+    modifier: Modifier = Modifier,
+    lowLabel: String = "bajo (riesgo de agua)",
+    highLabel: String = "alto (seguro)",
+) {
     val stops = ColorRamp.argbStops.map { (t, c) -> t to Color(c) }.toTypedArray()
     Column(modifier) {
         Box(
@@ -31,8 +37,8 @@ fun HeightLegend(min: Double, max: Double, modifier: Modifier = Modifier) {
                 .background(Brush.horizontalGradient(colorStops = stops))
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("${Fmt.height1(min)} · bajo (riesgo de agua)", style = MaterialTheme.typography.labelSmall)
-            Text("alto (seguro) · ${Fmt.height1(max)}", style = MaterialTheme.typography.labelSmall)
+            Text("${Fmt.height1(min)} · $lowLabel", style = MaterialTheme.typography.labelSmall)
+            Text("$highLabel · ${Fmt.height1(max)}", style = MaterialTheme.typography.labelSmall)
         }
     }
 }

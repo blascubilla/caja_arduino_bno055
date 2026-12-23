@@ -70,7 +70,12 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ViewerScreen(trackId: Long, onBack: () -> Unit, onCompare: (Long, Long) -> Unit) {
+fun ViewerScreen(
+    trackId: Long,
+    onBack: () -> Unit,
+    onCompare: (Long, Long) -> Unit,
+    nautical: Boolean = false,
+) {
     val context = LocalContext.current
     val app = context.applicationContext as GeoCotaApp
     val repo = app.repository
@@ -95,20 +100,67 @@ fun ViewerScreen(trackId: Long, onBack: () -> Unit, onCompare: (Long, Long) -> U
     var busy by remember { mutableStateOf<String?>(null) }
     var busyProgress by remember { mutableStateOf<Float?>(null) }
 
-    val stats = remember(samples) { PostProcessing.stats(samples) }
-    val points = remember(samples) { ViewerPayload.fromSamples(samples) }
+    // ---- Fuente de altura: relativa (sensor), elevación del GPX o profundidad de carta.
+    val charts by app.charts.charts.collectAsStateWithLifecycle()
+    val useCharts = nautical && charts.any { it.kind != com.geocota3d.charts.ChartKind.WORLD }
+    val soundingFiles = remember(charts) { app.charts.soundingFiles }
+    var depth by remember(samples, soundingFiles) { mutableStateOf<List<com.geocota3d.charts.DepthEstimate>?>(null) }
+    var wantDepth by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(samples, soundingFiles, wantDepth) {
+        // Sólo si el usuario pide la profundidad de carta (opcional).
+        if (!wantDepth || samples.isEmpty() || soundingFiles.isEmpty()) return@LaunchedEffect
+        busy = "Calculando profundidad de carta…"; busyProgress = null
+        depth = runCatching {
+            withContext(Dispatchers.Default) {
+                com.geocota3d.charts.Soundings.alongTrack(soundingFiles, samples.map { it.lat to it.lon })
+            }
+        }.getOrNull()
+        busy = null
+    }
+    val gpxHasEle = remember(samples) { samples.count { it.altitudeRawGps != null } >= 2 }
+    val eleList = remember(samples) { samples.map { it.altitudeRawGps ?: it.demAltitudeM ?: Double.NaN } }
+    val depthList = remember(depth) { depth?.map { it.depthM } }
+    val available = buildList {
+        add(HeightSource.RELATIVE)
+        if (eleList.count { !it.isNaN() } >= 2) add(HeightSource.GPX_ELE)
+        if (soundingFiles.isNotEmpty()) add(HeightSource.DEPTH)
+    }
+    var source by rememberSaveable { mutableStateOf(HeightSource.RELATIVE) }
+    LaunchedEffect(available.size, nautical) {
+        // En la carta náutica se muestra la elevación del track apenas exista.
+        if (nautical && source == HeightSource.RELATIVE && HeightSource.GPX_ELE in available) source = HeightSource.GPX_ELE
+        if (source !in available) source = HeightSource.RELATIVE
+    }
+
+    val dList = remember(samples) { samples.map { it.distanceM } }
+    val hList = remember(samples, source, depthList) {
+        when (source) {
+            HeightSource.RELATIVE -> samples.map { it.altitudeRelM }
+            HeightSource.GPX_ELE -> eleList
+            HeightSource.DEPTH -> depthList ?: samples.map { Double.NaN }
+        }
+    }
+    val hFilled = remember(hList) { Series.fillGaps(hList) ?: hList.map { 0.0 } }
+    val (hMin, hMax) = remember(hList) { Series.minMax(hList) }
+    val stats = remember(samples, hList) {
+        PostProcessing.stats(samples).copy(minRelM = hMin, maxRelM = hMax)
+    }
+    val points = remember(samples, hFilled) {
+        samples.mapIndexed { i, s -> com.geocota3d.recording.LivePoint(s.lat, s.lon, hFilled[i], s.distanceM) }
+    }
     val zeroIdx = remember(samples, track?.refLat, track?.refLon) {
         ViewerPayload.zeroIndex(samples, track?.refLat, track?.refLon)
     }
-    val dList = remember(samples) { samples.map { it.distanceM } }
-    val hList = remember(samples) { samples.map { it.altitudeRelM } }
 
-    LaunchedEffect(controller.ready, points) {
+    LaunchedEffect(controller.ready, points, useCharts) {
         if (!controller.ready || points.isEmpty()) return@LaunchedEffect
         controller.load(
             ViewerPayload.build(
-                listOf(ViewerTrack(track?.name ?: "", points, zeroIndex = zeroIdx)),
+                listOf(ViewerTrack(track?.name ?: "", points, zeroIndex = zeroIdx, zone = source != HeightSource.RELATIVE)),
                 exaggeration, showMap, keepCamera = loadedOnce,
+                tileUrl = if (useCharts) ViewerPayload.CHART_TILES else ViewerPayload.OSM_TILES,
+                attribution = if (useCharts) ViewerPayload.CHART_ATTRIBUTION else ViewerPayload.OSM_ATTRIBUTION,
+                markers = if (source == HeightSource.RELATIVE) emptyList() else extremeMarkers(samples, hList, source),
             )
         )
         if (!loadedOnce && viewMode != ViewMode.ORBIT) controller.setView(viewMode)
@@ -191,7 +243,43 @@ fun ViewerScreen(trackId: Long, onBack: () -> Unit, onCompare: (Long, Long) -> U
         snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            SummaryRow(track, stats.distanceM, stats.minRelM, stats.maxRelM)
+            SummaryRow(track, stats.distanceM, stats.minRelM, stats.maxRelM, source)
+            if (available.size > 1 || nautical) {
+                SourceChips(available, source, onSelect = {
+                    source = it
+                    if (it == HeightSource.DEPTH) wantDepth = true
+                })
+            }
+            if (source == HeightSource.GPX_ELE && !gpxHasEle) {
+                Text(
+                    "Elevación: modelo DEM SRTM 30 m (el GPX no trae elevación). Sobre ríos anchos " +
+                        "muestra el nivel aproximado del agua; es una tendencia, no una medición.",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            }
+            if (HeightSource.GPX_ELE !in available && samples.size > 1 && busy == null) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { dialog = ViewerDialog.Dem },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                ) { Text("Este GPX no trae elevación · obtenerla del DEM (online)") }
+            }
+            depthList?.let { dl ->
+                if (source == HeightSource.DEPTH) {
+                    val ok = dl.count { !it.isNaN() }
+                    val shallow = dl.indices.filter { !dl[it].isNaN() }.minByOrNull { dl[it] }
+                    Text(
+                        String.format(
+                            Locale.US, "Menor profundidad de carta en la ruta: %.1f m a %s · con sondeos cerca: %d %%",
+                            shallow?.let { dl[it] } ?: Double.NaN,
+                            shallow?.let { Fmt.distance(samples[it].distanceM) } ?: "—",
+                            100 * ok / dl.size.coerceAtLeast(1),
+                        ),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
+            }
             busy?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp))
                 val p = busyProgress
@@ -228,7 +316,10 @@ fun ViewerScreen(trackId: Long, onBack: () -> Unit, onCompare: (Long, Long) -> U
                     )
                 } else null,
             )
-            HeightLegend(stats.minRelM, stats.maxRelM, Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+            HeightLegend(
+                stats.minRelM, stats.maxRelM, Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                lowLabel = source.lowLabel, highLabel = source.highLabel,
+            )
             ProfileChart(
                 series = listOf(ProfileSeries(dList, hList)),
                 scaleMin = stats.minRelM,
@@ -238,7 +329,7 @@ fun ViewerScreen(trackId: Long, onBack: () -> Unit, onCompare: (Long, Long) -> U
                 onSelect = ::select,
                 modifier = Modifier.fillMaxWidth().height(140.dp).padding(horizontal = 8.dp),
             )
-            SelectedInfo(samples, selected)
+            SelectedInfo(samples, selected, depth)
         }
     }
 
@@ -291,8 +382,9 @@ fun ViewerScreen(trackId: Long, onBack: () -> Unit, onCompare: (Long, Long) -> U
             title = { Text("Altura desde DEM (online)") },
             text = {
                 Text(
-                    "Este track no tiene barómetro. Se puede consultar un modelo digital de elevación " +
-                        "público (SRTM 30 m, OpenTopoData) y usarlo como altura relativa.\n\n" +
+                    "Este track no tiene barómetro ni elevación propia. Se puede consultar un modelo digital " +
+                        "de elevación público (SRTM 30 m, OpenTopoData): se guarda como elevación del track " +
+                        "y también como altura relativa al inicio.\n\n" +
                         "• Envía coordenadas del recorrido a api.opentopodata.org.\n" +
                         "• Resolución 30 m y error de varios metros: útil para tendencias de barrio, no para " +
                         "diferencias de 1 m.\n• Límite público: 1000 consultas/día."
@@ -351,13 +443,25 @@ private fun fileBase(t: TrackEntity?): String =
     (t?.name ?: "track").replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').ifEmpty { "track" }
 
 @Composable
-private fun SummaryRow(track: TrackEntity?, distance: Double, min: Double, max: Double) {
+private fun SummaryRow(track: TrackEntity?, distance: Double, min: Double, max: Double, source: HeightSource) {
     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Stat("Distancia", Fmt.distance(distance))
-            Stat("Mínimo", Fmt.height(min), Palette.low)
-            Stat("Máximo", Fmt.height(max), Palette.high)
-            Stat("Desnivel", String.format(Locale.US, "%.2f m", max - min))
+            when (source) {
+                HeightSource.DEPTH -> {
+                    Stat("Menor prof.", String.format(Locale.US, "%.1f m", min), Palette.low)
+                    Stat("Mayor prof.", String.format(Locale.US, "%.1f m", max), Palette.high)
+                }
+                HeightSource.GPX_ELE -> {
+                    Stat("Elev. mín.", String.format(Locale.US, "%.1f m", min), Palette.low)
+                    Stat("Elev. máx.", String.format(Locale.US, "%.1f m", max), Palette.high)
+                }
+                HeightSource.RELATIVE -> {
+                    Stat("Mínimo", Fmt.height(min), Palette.low)
+                    Stat("Máximo", Fmt.height(max), Palette.high)
+                }
+            }
+            Stat(if (source == HeightSource.DEPTH) "Rango" else "Desnivel", String.format(Locale.US, "%.2f m", max - min))
         }
         track?.let {
             val note = when (it.altitudeSource) {
@@ -381,7 +485,7 @@ private fun Stat(label: String, value: String, color: androidx.compose.ui.graphi
 }
 
 @Composable
-private fun SelectedInfo(samples: List<SampleEntity>, selected: Int?) {
+private fun SelectedInfo(samples: List<SampleEntity>, selected: Int?, depth: List<com.geocota3d.charts.DepthEstimate>?) {
     val s = selected?.let { samples.getOrNull(it) }
     val context = LocalContext.current
     val text = if (s == null) "Tocá el perfil o el track 3D para ver un punto"
@@ -389,6 +493,12 @@ private fun SelectedInfo(samples: List<SampleEntity>, selected: Int?) {
         append("${Fmt.distance(s.distanceM)} · ${Fmt.height(s.altitudeRelM)} · ${Fmt.time(s.timestamp)}")
         s.speedMps?.let { append(String.format(Locale.US, " · %.0f km/h", it * 3.6)) }
         s.pressureHpa?.let { append(String.format(Locale.US, " · %.2f hPa", it)) }
+        s.altitudeRawGps?.let { append(String.format(Locale.US, " · elev. GPX %.1f m", it)) }
+        depth?.getOrNull(selected!!)?.let { d ->
+            if (!d.depthM.isNaN()) {
+                append(String.format(Locale.US, " · prof. carta %.1f m (sondeo a %.0f m)", d.depthM, d.nearestM))
+            } else append(" · sin sondeos cerca")
+        }
         append(String.format(Locale.US, "\n%.6f, %.6f", s.lat, s.lon))
     }
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -420,3 +530,38 @@ fun RenameDialog(current: String, onDismiss: () -> Unit, onConfirm: (String) -> 
     )
 }
 
+
+@Composable
+private fun SourceChips(available: List<HeightSource>, source: HeightSource, onSelect: (HeightSource) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Text("Altura:", style = MaterialTheme.typography.labelMedium)
+        HeightSource.entries.forEach { h ->
+            androidx.compose.material3.FilterChip(
+                selected = source == h,
+                enabled = h in available,
+                onClick = { onSelect(h) },
+                label = { Text(h.label, style = MaterialTheme.typography.labelSmall) },
+            )
+        }
+    }
+}
+
+/** Pines de mínimo y máximo de la serie elegida (profundidad o elevación GPX). */
+private fun extremeMarkers(samples: List<SampleEntity>, h: List<Double>, source: HeightSource): List<ViewerMarker> {
+    val ok = h.indices.filter { !h[it].isNaN() }
+    if (ok.isEmpty()) return emptyList()
+    val lo = ok.minBy { h[it] }
+    val hi = ok.maxBy { h[it] }
+    val (loText, hiText) = when (source) {
+        HeightSource.DEPTH -> "MENOR PROF." to "MAYOR PROF."
+        else -> "MÍN" to "MÁX"
+    }
+    return listOf(
+        ViewerMarker(samples[lo].lat, samples[lo].lon, h[lo], String.format(Locale.US, "%s %.1f m", loText, h[lo]), 0xD7191C),
+        ViewerMarker(samples[hi].lat, samples[hi].lon, h[hi], String.format(Locale.US, "%s %.1f m", hiText, h[hi]), 0x2B83BA),
+    )
+}
